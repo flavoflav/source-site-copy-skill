@@ -100,7 +100,7 @@ For list_string enums (categories), put the machine→label map in `storage_sett
       workplace_wellness: "Workplace Wellness"
 ```
 
-Verify by reading the schema back: `ReadMcpResourceTool(server="source-mcp", uri="drupal://content-types/<bundle>")` — confirm every field you added is in `properties`.
+Verify by reading the schema back: `ReadMcpResourceTool(server="<the Source MCP server>", uri="drupal://content-types/<bundle>") — if the server reports no resource support, verify with `list_entities` on a test node instead` — confirm every field you added is in `properties`.
 
 ### 3. Scrape content + images for every URL
 
@@ -221,7 +221,7 @@ The local JSON file is still validated by `npx canvas validate` and committed fo
 
 ## Verification (mandatory before Step 5)
 
-- Every entry in `recon/content-types.json` has a matching content type on Source — verify via `ReadMcpResourceTool drupal://content-types/<bundle>`.
+- Every entry in `recon/content-types.json` has a matching content type on Source — verify via `ReadMcpResourceTool `drupal://content-types/<bundle>` (or `list_entities` if resources are unsupported)`.
 - Every URL in the bundle's scrape inputs has a published node — verify via `list_entities`.
 - Every node has a path alias matching its source URL (`/blog/<slug>` etc.).
 - Every node's hero_image (and author_photo, if scraped) is a `{target_id: <mid>}` referencing a real media entity — verify a sample via `list_entities(entity_type="media", filters={drupal_internal__mid: <mid>})`.
@@ -234,4 +234,4 @@ If a node is missing or a field is empty, fix it now. Nodes have aliases; aliase
 ## See also
 
 - [content-type-migration.md](content-type-migration.md) — full code samples (Playwright scrape script, React component, content template, upload pipeline) and the field-tested failure-mode log
-- SKILL.md "Lessons encoded here" — quick-reference list of every gotcha encountered during dynamic-content migration
+- [lessons.md](lessons.md) — every gotcha from past runs, tagged `[rule]` or `[observed — verify]`

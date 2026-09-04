@@ -1,10 +1,10 @@
 # site-copy
 
-> Copy a live website into Acquia Source Workbench as native components, pages, menus, and media — at ≥99% visual parity, with editor-ready CMS wiring.
+> Copy a live website into Acquia Source Workbench as native components, pages, menus, and media — at ≥97% measured visual parity, with editor-ready CMS wiring.
 
 `site-copy` is a procedural skill for Claude that turns "copy this URL into Source" into a deterministic, eight-step pipeline. The output isn't a snapshot or an export — it's real Source artifacts that an editor can immediately log in and modify.
 
-The skill works against both **Canvas** and **Nebula** projects, on both **Acquia Source** and local-only targets. It auto-detects which by inspecting your project.
+The skill works against any **Canvas code-components project** (including Nebula-scaffolded ones), on both **Acquia Source** and local-only targets. It detects the project shape — Nebula scaffold, `regions/`, remote target — by inspecting your project and records it in `recon/project.json`.
 
 ---
 
@@ -173,9 +173,9 @@ The skill triggers on phrases naming a URL and a Source-side build target. You d
 
 Eight numbered steps plus two preflight gates. Each step writes its output to disk so the next step can read from it — which means crashes and token expiries don't lose more than the current step's work.
 
-### Step 0 — Branch detection and sub-skill loading
+### Step 0 — Project shape and lazy sub-skill loading
 
-The skill inspects your project to determine Canvas vs. Nebula and Acquia Source vs. local-only target. This determines the push contract in Step 8.
+The skill inspects your project for three flags — Nebula scaffold, `regions/`, and Acquia Source vs. local-only — then loads sub-skills only at the step that first needs them. The remote flag determines the push contract in Step 8. Step 0.5 copies the skill's `scripts/` into the project and runs `scripts/selftest.sh`, which lints every script and proves the scorer on known-answer images before any capture.
 
 ### Step 0.5 — Preflight
 
@@ -251,11 +251,11 @@ After each batch, `npm run code:fix && npx canvas validate`. Errors get fixed im
 
 Each page gets a JSON file: navigation first (`menuMachineName: "main-nav"`), content components in live-site order, footer last (`menuMachineName: "footer-nav"`). Image props look up MIDs from `recon/media-target-ids.json`.
 
-A small Python templater (`scripts/build-pages.py`) gets generated so shared blocks are defined once and image references get rewritten into MID form in one pass.
+Pages and regions are generated with the shipped `scripts/pagelib.py`, whose `node()`/`emit()` helpers enforce the parent-before-child element order Canvas validation requires. Chrome (navigation, footer) is authored once in `regions/` when the project has them.
 
 ### Step 7 — Visual diff loop
 
-This is where 99% parity gets won.
+This is where parity gets won. The score is `scripts/parity.sh` (content-masked, with blank and self controls and a per-site reproducibility ceiling); `scripts/measure.sh` runs the whole per-page pipeline.
 
 For each page: full-page Workbench screenshot at 1440px (and 375px mobile for representatives), screenshots of every nav interaction state, side-by-side with the matching live screenshots. `odiff` produces a numeric parity score and a diff image; the skill walks top-to-bottom and writes every delta into `recon/diffs/<slug>.md` as a checklist.
 
@@ -281,19 +281,19 @@ After commit, validate everything (`npx canvas validate` must show `succeeded` f
 
 **On local-only Canvas:** `npx canvas push --yes` for both components and pages, `canvas reconcile-media` for media if needed.
 
-Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdown, token counts, media counts, navigation summary, push log with timestamps. If any page is below 99%, the skill is not done and loops back to Step 7.
+Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdown, token counts, media counts, navigation summary, push log with timestamps. If any page is below 97 on the content-masked score, the skill is not done and loops back to Step 7.
 
 ---
 
 ## What to expect during a run
 
-**Time.** A normal 8–10 page marketing site takes at least 45 minutes, sometimes longer depending on the site design. The Step 7 diff loop is the longest phase; most pages need at least two passes to hit 99%.
+**Time.** A normal 8–10 page marketing site takes at least 45 minutes, sometimes longer depending on the site design. The Step 7 diff loop is the longest phase; most pages need at least two passes to clear the bar.
 
-**Conversation.** The skill pauses and asks at specific gates: confirming the push contract, confirming branch detection when ambiguous, asking you to start the MCP server if disconnected, asking how to handle SVGs, asking permission before any sync command. You don't need to babysit, but be reachable.
+**Conversation.** The skill pauses and asks at specific gates: confirming the push contract, confirming the project shape and the content-type choices (one batched question), asking you to start the MCP server if disconnected, asking how to handle SVGs, asking permission before any sync command. You don't need to babysit, but be reachable.
 
 **MCP token expiry.** Source MCP tokens expire after ~15 minutes of activity. The skill persists progress to disk after every batch and survives this — but only you can re-auth when it happens. The skill will stop and ask.
 
-**The diff loop is honest.** If the skill says a page is at 87%, it's at 87%. The rubric is strict and the diff file is the evidence. To ship at less than 99%, tell the skill up front and it'll shorten the loop accordingly.
+**The diff loop is honest.** If the skill says a page is at 87%, it's at 87%. The rubric is strict and the diff file is the evidence. To ship at a different bar, tell the skill up front and it'll shorten the loop accordingly.
 
 ---
 
@@ -320,7 +320,7 @@ Against a local-only Canvas project, yes. Against Acquia Source, no. The CLI med
 Yes. Artifacts at each step persist to disk, so you can start at Step 1 and stop after Step 7 without pushing, or skip recon and use existing `recon/` files. The skill is resumable.
 
 **What if 92% is close enough?**
-Talk to the skill about it. The 99% bar is what it enforces by default because that's what "ready to push without manual cleanup" actually means. Different engagements have different bars — say so up front.
+Talk to the skill about it. The 97 bar on the measured score is what it enforces by default because that's what "ready to push without manual cleanup" actually means. Different engagements have different bars — say so up front.
 
 **How is this different from a manual site copy?**
 The mechanical parts are similar. The difference is the contracts that make a Source-side copy actually ship: menus before components, MCP for pages and media, components-only via CLI, scalar MIDs in batch calls, dual-source navigation wiring. Those are what partners most often get wrong on a first engagement.

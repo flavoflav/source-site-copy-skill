@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# scripts/capture.sh <session> <slug> <url> <desktop|mobile> [--wb] [--harness] [--no-raw]
+#
+# THE capture contract, as a script. Both sides of every diff MUST run this -
+# if the live reference and the build are captured differently, the diff measures
+# the capture, not the build. Prose contracts drift; a script cannot.
+#
+# Modes:
+#   (none)     live reference. Writes recon/screens/{desktop,mobile}/<slug>.png,
+#              recon/spec/<slug>.<bp>.json, recon/raw/<slug>.json, recon/html/<slug>.html,
+#              recon/render/<slug>.<bp>.json
+#   --wb       the URL is the build (a directly openable preview document).
+#              Writes recon/screens/wb{,-mobile}/, recon/spec/<slug>.wb.<bp>.json,
+#              recon/render/<slug>.wb.<bp>.json. NEVER touches the live reference.
+#   --harness  like --wb, but the URL is a preview harness (Canvas Workbench)
+#              that renders the page inside an iframe: hoists the iframe document
+#              into the parent and strips harness-injected chrome first.
+#   --no-raw   skip raw_extract/html dump (ceiling.sh uses this).
+# Env: OUTDIR / SPECDIR override the output directories (ceiling.sh).
+#
+# WIDTH, the part that silently corrupts everything downstream:
+#   * Scrollbar presence varies per page, so a "1440" viewport yields 1440 on
+#     pages that don't scroll and 1425 on pages that do - widths drift BETWEEN
+#     PAGES IN ONE RUN. Fix: viewport = target + scrollbar, and force
+#     `html { overflow-y: scroll }` so every page reserves it.
+#   * `screenshot --full` uses scrollWidth, so one 100vw element beside a
+#     scrollbar yields a 1455px capture. Fix: crop the result to target.
+# Assert, never assume: this script fails loudly rather than emitting a bad PNG.
+set -euo pipefail
+S="$1"; SLUG="$2"; URL="$3"; BP="$4"; shift 4
+WB=0; HARNESS=0; RAW=1
+for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; *) echo "unknown flag $a"; exit 2;; esac; done
+
+if [ "$BP" = "desktop" ]; then W=1455; H=900; TARGET=1440; OUT=recon/screens/desktop
+else W=390; H=812; TARGET=375; OUT=recon/screens/mobile; fi
+if [ "$WB" = 1 ]; then
+  [ "$BP" = "desktop" ] && OUT=recon/screens/wb || OUT=recon/screens/wb-mobile
+  SPEC="recon/spec/${SLUG}.wb.${BP}.json"; RENDER="recon/render/${SLUG}.wb.${BP}.json"; RAW=0
+else
+  SPEC="recon/spec/${SLUG}.${BP}.json"; RENDER="recon/render/${SLUG}.${BP}.json"
+fi
+OUT="${OUTDIR:-$OUT}"
+if [ -n "${SPECDIR:-}" ]; then SPEC="$SPECDIR/$(basename "$SPEC")"; RENDER="$SPECDIR/$(basename "$RENDER")"; fi
+mkdir -p "$OUT" "$(dirname "$SPEC")" "$(dirname "$RENDER")" recon/raw recon/html
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+unwrap () { if head -c1 "$1" | grep -q '"'; then jq -r . "$1" > "$1.tmp" && mv "$1.tmp" "$1"; fi; }
+
+agent-browser --session "$S" set viewport "$W" "$H" 1 >/dev/null
+agent-browser --session "$S" open "$URL" >/dev/null
+agent-browser --session "$S" wait --load networkidle >/dev/null 2>&1 || true
+
+if [ "$HARNESS" = 1 ]; then
+  sleep 2
+  FLAT=$(agent-browser --session "$S" eval --stdin < "$HERE/flatten_iframe.js")
+  case "$FLAT" in *flattened*) ;; *) echo "FAIL ${SLUG}: flatten returned ${FLAT}"; exit 1;; esac
+fi
+
+# Determinism pass. Overlay chrome exists on live only; animations and carousels
+# change frame to frame; FOUT swaps typography mid-load. Strip, freeze, pin.
+FONTS=$(agent-browser --session "$S" eval --stdin <<'EOF2'
+(function(){
+  const sb = document.createElement('style');
+  sb.textContent = 'html{overflow-y:scroll!important}';
+  document.head.appendChild(sb);
+  document.querySelectorAll(
+    '[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],'+
+    '[id*="onetrust" i],[class*="onetrust" i],[id*="intercom" i],[class*="drift" i],'+
+    '[id*="hubspot-messages" i],[class*="crisp-client" i],[id*="usercentrics" i]'
+  ).forEach(e => e.remove());
+  const s = document.createElement('style');
+  s.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;caret-color:transparent!important}';
+  document.head.appendChild(s);
+  document.querySelectorAll('[class*="carousel" i] [style*="transform"],[class*="slider" i] [style*="transform"],[class*="swiper" i] [style*="transform"]')
+    .forEach(el => el.style.transform = 'none');
+  return document.fonts.status;
+})()
+EOF2
+)
+# Scroll-through: fires every IntersectionObserver reveal so nothing is measured
+# at opacity 0, then returns to top so sticky nav is in its default state.
+FONTS=$(agent-browser --session "$S" eval --stdin < "$HERE/scrollthrough.js")
+case "$FONTS" in *loaded*) ;; *) echo "WARN ${SLUG}.${BP}: document.fonts.status=${FONTS} (want loaded) - FOUT frames read as type deltas";; esac
+
+# Content width must equal TARGET or the diff measures the scrollbar. Measure and
+# correct once; a page whose own CSS fights this is a bug worth failing on.
+CW=$(agent-browser --session "$S" eval 'document.documentElement.clientWidth' | tr -dc '0-9')
+if [ "$CW" != "$TARGET" ]; then
+  agent-browser --session "$S" set viewport "$(( TARGET + (W - CW) ))" "$H" 1 >/dev/null
+  CW=$(agent-browser --session "$S" eval 'document.documentElement.clientWidth' | tr -dc '0-9')
+  [ "$CW" = "$TARGET" ] || { echo "FAIL ${SLUG}.${BP}: clientWidth ${CW} != ${TARGET}"; exit 1; }
+fi
+
+agent-browser --session "$S" eval --stdin < "$HERE/spec_extract.js" > "$SPEC"
+unwrap "$SPEC"
+# Render assertions + loaded font list (Step 7 stage 3b compares wb vs live).
+agent-browser --session "$S" eval --stdin < "$HERE/render_assert.js" > "$RENDER"
+unwrap "$RENDER"
+
+if [ "$RAW" = 1 ]; then
+  agent-browser --session "$S" eval --stdin < "$HERE/raw_extract.js" > "recon/raw/${SLUG}.json" 2>/dev/null || true
+  [ -s "recon/raw/${SLUG}.json" ] && unwrap "recon/raw/${SLUG}.json"
+  agent-browser --session "$S" eval 'document.querySelector("main")?.outerHTML || document.body.outerHTML' > "recon/html/${SLUG}.raw"
+  jq -r . "recon/html/${SLUG}.raw" > "recon/html/${SLUG}.html" && rm -f "recon/html/${SLUG}.raw"
+fi
+
+SHOT="$OUT/${SLUG}.png"
+agent-browser --session "$S" screenshot "$SHOT" --full >/dev/null
+SW=$(vipsheader -f width "$SHOT")
+if [ "$SW" != "$TARGET" ]; then
+  vips crop "$SHOT" "${SHOT}.tmp.png" 0 0 "$TARGET" "$(vipsheader -f height "$SHOT")"
+  mv "${SHOT}.tmp.png" "$SHOT"
+fi
+
+SH_H=$(vipsheader -f height "$SHOT")
+# A capture at exactly viewport height means the page did NOT render - an empty
+# body still screenshots cleanly. Fail loudly; this is otherwise invisible.
+if [ "$SH_H" -le "$H" ] && [ "$WB" = 1 ]; then
+  echo "FAIL ${SLUG}.${BP}: capture is exactly viewport height (${TARGET}x${SH_H}) - the page did not render. Check the component tree before trusting any score."
+  exit 1
+fi
+echo "OK ${SLUG}.${BP}$([ "$WB" = 1 ] && echo ' wb') $(vipsheader -f width "$SHOT")x${SH_H}"
