@@ -57,7 +57,7 @@ Open 2–3 example pages from the bundle's `exampleUrls`. Walk each one top to b
 | Author bio          | `string_long`     | paragraph about the author                     |
 | Author photo        | entity_reference → media:image | headshot                            |
 | Published date      | `datetime`        | sortable, displayable                          |
-| Category            | `list_string`     | taxonomy-lite — Travel & Hospitality, etc.    |
+| Category            | `list_string`     | taxonomy-lite — the site's own category set   |
 | Tags                | entity_reference → taxonomy_term | optional, for filtering          |
 
 Save the analysis to `./recon/content-types/<bundle>/fields.json`. Adding fields later costs migrations and re-imports — get this right up front by inspecting at least three example pages, including edge cases (long titles, multiple images, no author).
@@ -70,7 +70,7 @@ The workflow ID is install-specific (it's NOT `editorial` or `default` on every 
 create_content_type(
   machine_name="blog_post",
   label="Blog Post",
-  workflow="<install_workflow>",        # e.g. peleton_workflow
+  workflow="<install_workflow>",        # read from /admin/config/workflow/workflows; never assume "editorial"
   options={create_body_field: true, help: "Editorial article."}
 )
 ```
@@ -96,8 +96,8 @@ For list_string enums (categories), put the machine→label map in `storage_sett
   label: Category
   storage_settings:
     allowed_values:
-      travel_hospitality: "Travel & Hospitality"
-      workplace_wellness: "Workplace Wellness"
+      category_a: "Category A"
+      category_b: "Category B"
 ```
 
 Verify by reading the schema back: `ReadMcpResourceTool(server="<the Source MCP server>", uri="drupal://content-types/<bundle>") — if the server reports no resource support, verify with `list_entities` on a test node instead` — confirm every field you added is in `properties`.

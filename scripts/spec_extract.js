@@ -79,7 +79,10 @@
     if (el.children.length !== 1 || ownText(el)) return false;
     if (px(cs.paddingTop) || px(cs.paddingBottom) || px(cs.paddingLeft) || px(cs.paddingRight)) return false;
     if (cs.backgroundColor !== DEFAULTS.backgroundColor || cs.backgroundImage !== 'none') return false;
-    if (cs.borderTopStyle !== 'none' || cs.boxShadow !== 'none') return false;
+    // Border WIDTH, not style: Tailwind preflight sets `* { border-style: solid }`
+    // with 0 width, which made every div a non-wrapper on the build side and
+    // reported phantom EXTRA nodes in every spec_conform run.
+    if (px(cs.borderTopWidth) || px(cs.borderBottomWidth) || px(cs.borderLeftWidth) || px(cs.borderRightWidth) || cs.boxShadow !== 'none') return false;
     if (cs.display === 'grid' || cs.display === 'flex') return false;   // layout wrappers matter
     if (cs.maxWidth !== 'none') return false;                            // containers matter
     return true;
@@ -98,7 +101,7 @@
       const v = cs[k];
       if (v === undefined || v === '' || v === DEFAULTS[k]) continue;
       if (TYPE_KEYS.has(k) && !isText) continue;
-      if (k === 'borderColor' && !hasBorder) continue;
+      if ((k === 'borderColor' || k === 'borderTopStyle') && !hasBorder) continue;
       s[k] = v;
     }
     return s;

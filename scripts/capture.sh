@@ -16,6 +16,8 @@
 #              that renders the page inside an iframe: hoists the iframe document
 #              into the parent and strips harness-injected chrome first.
 #   --no-raw   skip raw_extract/html dump (ceiling.sh uses this).
+#   --review   ALSO take a DPR-2 capture into recon/screens/review/ AFTER the
+#              measurement capture. For eyes only - never fed to parity.sh.
 # Env: OUTDIR / SPECDIR override the output directories (ceiling.sh).
 #
 # WIDTH, the part that silently corrupts everything downstream:
@@ -28,8 +30,8 @@
 # Assert, never assume: this script fails loudly rather than emitting a bad PNG.
 set -euo pipefail
 S="$1"; SLUG="$2"; URL="$3"; BP="$4"; shift 4
-WB=0; HARNESS=0; RAW=1
-for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; *) echo "unknown flag $a"; exit 2;; esac; done
+WB=0; HARNESS=0; RAW=1; REVIEW=0
+for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; --review) REVIEW=1;; *) echo "unknown flag $a"; exit 2;; esac; done
 
 if [ "$BP" = "desktop" ]; then W=1455; H=900; TARGET=1440; OUT=recon/screens/desktop
 else W=390; H=812; TARGET=375; OUT=recon/screens/mobile; fi
@@ -118,5 +120,14 @@ SH_H=$(vipsheader -f height "$SHOT")
 if [ "$SH_H" -le "$H" ] && [ "$WB" = 1 ]; then
   echo "FAIL ${SLUG}.${BP}: capture is exactly viewport height (${TARGET}x${SH_H}) - the page did not render. Check the component tree before trusting any score."
   exit 1
+fi
+if [ "$REVIEW" = 1 ]; then
+  mkdir -p recon/screens/review
+  RV="recon/screens/review/${SLUG}.${BP}$([ "$WB" = 1 ] && echo '.wb').png"
+  if agent-browser --session "$S" set viewport "$W" "$H" 2 >/dev/null 2>&1 && agent-browser --session "$S" screenshot "$RV" --full >/dev/null 2>&1; then
+    agent-browser --session "$S" set viewport "$W" "$H" 1 >/dev/null 2>&1 || true
+  else
+    echo "WARN ${SLUG}.${BP}: DPR-2 review capture failed (session may not support a scale change); use recon/screens/review/*-sbs-full.png from measure.sh instead"
+  fi
 fi
 echo "OK ${SLUG}.${BP}$([ "$WB" = 1 ] && echo ' wb') $(vipsheader -f width "$SHOT")x${SH_H}"

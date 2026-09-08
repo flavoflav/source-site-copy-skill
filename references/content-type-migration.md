@@ -72,7 +72,7 @@ Run this in **two stages**, and keep them separate — it is the difference betw
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-const OUT = 'recon/blog/html';
+const OUT = `recon/${process.env.BUNDLE || 'blog'}/html`;   // one dump dir per bundle
 mkdirSync(OUT, { recursive: true });
 
 async function dump(browser, url) {
@@ -136,7 +136,7 @@ await new Promise((resolve) => {
 await browser.close();
 ```
 
-Call with the list of URLs as args, or refactor to read from `recon/<bundle>/index.json`. This writes `recon/blog/html/<slug>.html` per post — resolved, dimension-stamped, ready for Stage 2.
+Call with the list of URLs as args, or refactor to read from `recon/<bundle>/index.json`. This writes `recon/<bundle>/html/<slug>.html` per node — resolved, dimension-stamped, ready for Stage 2.
 
 ### Stage 2 — extract fields with BeautifulSoup
 
@@ -148,7 +148,7 @@ Parse the dumped HTML into the exact JSON shape the node-import pipeline (below)
 > re-runnable and testable — which is why the extraction is a separate stage
 > from the capture rather than one big browser eval.
 
-Run: `python3 scripts/extract_blog.py`. Output is one `recon/blog/raw/<slug>.json` per post — identical shape to what the node-import pipeline expects.
+Run: `python3 scripts/extract_blog.py <bundle>`. Output is one `recon/<bundle>/raw/<slug>.json` per node — identical shape to what the node-import pipeline expects.
 
 **The extraction will still miss things** — subtitle and author detection are heuristic. But because it's bs4 over cached HTML, refining is cheap: open the one `<slug>.html` that came out wrong, adjust the selector, and re-run `extract_blog.py` across the whole corpus in seconds with no re-scrape. For production, add bundle-specific selectors (the site's real classes) at the top of each `extract` step and prefer them, falling back to these generic heuristics. **Spot-check every field of 3–5 posts against the live pages before the node import** — structured content is only as good as this stage.
 
@@ -161,11 +161,13 @@ Run: `python3 scripts/extract_blog.py`. Output is one `recon/blog/raw/<slug>.jso
 Download all heroes in one parallel `aria2c` run — never a serial fetch/curl loop. Build the input file from the extracted JSON, fetch, then validate the whole directory with one `exiftool` batch:
 
 ```bash
-# Input file: URL line + out= line per hero (Contentful gets the ?fm=jpg transform).
+# Input file: URL line + out= line per hero. CDNs that take a format param can
+# convert for you (Contentful `?fm=jpg`, Cloudinary `f_jpg`, imgix `fm=jpg`);
+# everything else is converted locally with vips after download.
 python3 - <<'PY' > /tmp/hero-urls.txt
 import json, pathlib
 from urllib.parse import urlsplit, urlencode, parse_qsl, urlunsplit
-for f in sorted(pathlib.Path('recon/blog/raw').glob('*.json')):
+for f in sorted(pathlib.Path('recon/<bundle>/raw').glob('*.json')):
     d = json.loads(f.read_text())
     src = (d.get('hero') or {}).get('src')
     if not src: continue
@@ -216,8 +218,9 @@ Generate a node payload per scraped post. Key rules:
 // scripts/build-import-payload.mjs
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const HERO_MIDS = JSON.parse(readFileSync('recon/blog/media-target-ids.json'));
-const CATEGORY = JSON.parse(readFileSync('recon/blog/category-map.json'));
+const BUNDLE = process.env.BUNDLE || 'blog';
+const HERO_MIDS = JSON.parse(readFileSync(`recon/${BUNDLE}/media-target-ids.json`));
+const CATEGORY = JSON.parse(readFileSync(`recon/${BUNDLE}/category-map.json`));
 const MONTHS = { January: '01', February: '02', March: '03', April: '04', May: '05', June: '06', July: '07', August: '08', September: '09', October: '10', November: '11', December: '12' };
 
 function parseDate(s) {
@@ -228,8 +231,8 @@ function parseDate(s) {
 }
 
 const nodes = [];
-for (const f of readdirSync('recon/blog/raw').filter((f) => f.endsWith('.json'))) {
-  const d = JSON.parse(readFileSync(`recon/blog/raw/${f}`));
+for (const f of readdirSync(`recon/${BUNDLE}/raw`).filter((f) => f.endsWith('.json'))) {
+  const d = JSON.parse(readFileSync(`recon/${BUNDLE}/raw/${f}`));
   const node = {
     title: d.title,
     moderation_state: 'published',
@@ -245,7 +248,7 @@ for (const f of readdirSync('recon/blog/raw').filter((f) => f.endsWith('.json'))
   if (pd) node.published_date = pd;
   nodes.push(node);
 }
-writeFileSync('recon/blog/import-payload.json', JSON.stringify(nodes, null, 2));
+writeFileSync(`recon/${BUNDLE}/import-payload.json`, JSON.stringify(nodes, null, 2));
 console.log(`Built ${nodes.length} node payloads`);
 ```
 
@@ -347,14 +350,14 @@ function resolveMediaUrl(url) {
 }
 
 const CATEGORY_LABEL = {
-  travel_hospitality: 'Travel & Hospitality',
-  workplace_wellness: 'Workplace Wellness',
+  category_a: 'Category A',      // the site's real machine -> label map
+  category_b: 'Category B',
   // ...
 };
 
 const BlogPost = ({
   slug = '',
-  ctaHeading = 'Bring Peloton to your exercisers',
+  ctaHeading = 'Ready to get started?',
   ctaDescription = '',
   ctaLabel = 'Contact Sales',
   ctaHref = '/contact-sales',
@@ -481,11 +484,11 @@ props:
       type: string
       description: Bind to the node's Title (or Path) field via the field-link chip.
       examples:
-        - summer-hospitality-wellness-trends
+        - example-post-slug
     ctaHeading:
       title: Cta Heading
       type: string
-      examples: [Bring Peloton to your exercisers]
+      examples: [Ready to get started?]
     ctaDescription:
       title: Cta Description
       type: string
@@ -520,8 +523,8 @@ So editors don't type slugs manually, add `content-templates/node.<bundle>.full.
           "sourceType": "entity-field",
           "expression": "ℹ︎␜entity:node:blog_post␝path␞␟alias"
         },
-        "ctaHeading": "Bring Peloton to your exercisers",
-        "ctaDescription": "Discover how Peloton takes your commercial fitness center to the next level.",
+        "ctaHeading": "Ready to get started?",
+        "ctaDescription": "One sentence of real site copy for the closing call to action.",
         "ctaLabel": "Contact Sales",
         "ctaHref": "/contact-sales"
       }

@@ -30,5 +30,7 @@
     h1: h1 && { size: cs(h1, 'fontSize'), weight: cs(h1, 'fontWeight'), color: cs(h1, 'color'), family: cs(h1, 'fontFamily') },
     fontsLoaded: [...new Set([...d.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/["']/g, '')))],
     docHeight: d.documentElement.scrollHeight,
+    // normalized visible text, for content_check.py (props that never render)
+    textDigest: (d.body.innerText || '').replace(/\s+/g, ' ').trim(),
   });
 })();

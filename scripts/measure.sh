@@ -40,7 +40,9 @@ else
   echo "WARN $slug: no wb spec for $BP - layout ledger skipped (capture.sh --wb writes it)"
 fi
 
-# Stage 3b - render assertions, wb vs live.
+# Stage 3b - render assertions, wb vs live; then the content-rendered check
+# (every text prop in the page spec must appear in the build's innerText).
+[ -f "pages/$slug.json" ] && python3 scripts/content_check.py "$slug" "$BP" | tee "recon/layout/$slug.$BP.content.txt" | tail -3
 if [ -f "recon/render/$slug.wb.$BP.json" ] && [ -f "recon/render/$slug.$BP.json" ]; then
   python3 - "$slug" "$BP" <<'PY' | tee "recon/layout/$slug.$BP.render.txt"
 import json, sys
@@ -66,6 +68,10 @@ vips crop "$L" "$T/ln.png" 0 0 "$W" "$M"
 vips crop "$B" "$T/bn.png" 0 0 "$W" "$M"
 HEIGHT_DELTA=$(python3 -c "print(round(100*($HB-$HA)/$HA, 1))")
 
+# Ink polarity: pinned per site by ceiling.sh (parity.json._ceiling.ink); the
+# environment may override. Auto-detect per pass is NOT comparable across passes.
+if [ -z "${INK:-}" ] && [ -f recon/parity.json ]; then INK=$(jq -r '._ceiling.ink // empty' recon/parity.json); fi
+export INK
 # Stage 2 - CONTROLS, through the ONE scorer (scripts/parity.sh). A score
 # reported without these is not a measurement. The blank FLOOR is recorded,
 # never thresholded: it is arithmetic set by how dark the ink is and how much
@@ -93,7 +99,14 @@ if [ -f "recon/diffs/$slug-$BP-diff.png" ]; then
   [ -f recon/catalog.json ] && python3 scripts/name_bands.py "$slug" "recon/diffs/$slug-$BP-regions.json"
 fi
 
-# Stage 6 - side-by-side for review. Writing it is not reviewing it.
+# Stage 6 - side-by-side for review. Writing it is not reviewing it. Two
+# versions: a 700px-wide overview and a FULL-RESOLUTION one under
+# recon/screens/review/ for reading text and detail (the DPR-1 measurement
+# capture is too coarse to review at thumbnail size).
+mkdir -p recon/screens/review
+vips embed "$L" "$T/lf.png" 0 0 "$W" "$(( HA > HB ? HA : HB ))" --background "200 200 200"
+vips embed "$B" "$T/bf.png" 0 0 "$W" "$(( HA > HB ? HA : HB ))" --background "200 200 200"
+vips arrayjoin "$T/lf.png $T/bf.png" "recon/screens/review/$slug-$BP-sbs-full.png" --across 2 --shim 24 --background "120 120 120"
 vipsthumbnail "$L" --size 700x100000 -o "$T/sl.png"
 vipsthumbnail "$B" --size 700x100000 -o "$T/sw.png"
 sh1=$(vipsheader -f height "$T/sl.png"); sw1=$(vipsheader -f height "$T/sw.png")
@@ -121,5 +134,21 @@ else
   echo "WARN: ledger append failed for $slug"
 fi
 rmdir "$LOCK" 2>/dev/null || true
-echo "$slug pass $PASS @${W}: parity=$SCORE (blank=$BLANK self=$SELF margin=$(python3 -c "print(round($SCORE-$BLANK,2))")) height=${HEIGHT_DELTA}% cascade=${CASCADE:-none}"
-echo "  review: recon/diffs/$slug-$BP-sbs.png   ledger: recon/layout/$slug.$BP.ledger.txt"
+echo "$slug pass $PASS @${W}: parity=$SCORE (blank=$BLANK self=$SELF margin=$(python3 -c "print(round($SCORE-$BLANK,2))") ink=${INK:-auto}) height=${HEIGHT_DELTA}% cascade=${CASCADE:-none}"
+echo "  LOOK: recon/screens/review/$slug-$BP-sbs-full.png (full res)  overview: recon/diffs/$slug-$BP-sbs.png  ledger: recon/layout/$slug.$BP.ledger.txt"
+
+# Stopping rules - mechanical, so no page burns 36 passes at 70.
+python3 - "$slug" "$W" <<'PY2'
+import json, sys
+slug, w = sys.argv[1], int(sys.argv[2])
+p = json.load(open('recon/parity.json'))
+hist = [e for e in p.get(slug, []) if e.get('width') == w]
+ceil = (p.get('ceilings') or {}).get(slug)
+last = hist[-1]['parity'] if hist else None
+if ceil and last is not None and last >= ceil['value'] - 2:
+    print(f"  STOP {slug}: {last} is within 2 of this page's ceiling {ceil['value']} ({ceil['reason']}). Record the residual in recon/diffs/{slug}.md; do not run another pass.")
+if len(hist) >= 3:
+    d1, d2 = hist[-1]['parity'] - hist[-2]['parity'], hist[-2]['parity'] - hist[-3]['parity']
+    if d1 < 0.5 and d2 < 0.5 and last < 97:
+        print(f"  PLATEAU {slug}: last two passes moved {d2:+.2f} then {d1:+.2f} (<0.5 each). Stop patching. Open the full-res side-by-side, name the structural cause (missing block, wrong variant, unobtainable asset), fix that or set a page ceiling (jq '.ceilings[\"{slug}\"]={{value:N,reason:\"...\"}}'), and write the residual to recon/diffs/{slug}.md.")
+PY2

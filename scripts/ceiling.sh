@@ -20,11 +20,20 @@ HA=$(vipsheader -f height "$T/A/$slug.png"); HB=$(vipsheader -f height "$T/B/$sl
 M=$(( HA < HB ? HA : HB ))
 vips crop "$T/A/$slug.png" "$T/a.png" 0 0 "$W" "$M"
 vips crop "$T/B/$slug.png" "$T/b.png" 0 0 "$W" "$M"
-C=$(./scripts/parity.sh "$T/a.png" "$T/b.png")
+# Pin ink polarity ONCE per site. Auto-detection flips between passes when the
+# page mean sits near the 128 cutoff, making scores non-comparable; measure.sh
+# reads the pinned value from parity.json._ceiling.ink.
+vips colourspace "$T/a.png" "$T/g.v" b-w; vips extract_band "$T/g.v" "$T/g1.v" 0
+MEAN=$(vips avg "$T/g1.v")
+INKPOL=${INK:-$(python3 -c "print('light' if float('$MEAN') < 128 else 'dark')")}
+python3 -c "
+m=float('$MEAN')
+print(f'ink polarity: {\"$INKPOL\"} (page mean {m:.1f}; {\"UNSTABLE - pinned, keep it\" if abs(m-128)<10 else \"clear\"})')"
+C=$(INK="$INKPOL" ./scripts/parity.sh "$T/a.png" "$T/b.png" 2>/dev/null)
 
 [ -f recon/parity.json ] || echo '{}' > recon/parity.json
-jq --argjson c "$C" --arg s "$slug" --arg t "$(date -u +%FT%TZ)" --arg w "$W" \
-   '.["_ceiling"] = {"parity": $c, "slug": $s, "width": ($w|tonumber), "ts": $t}' \
+jq --argjson c "$C" --arg s "$slug" --arg t "$(date -u +%FT%TZ)" --arg w "$W" --arg ink "$INKPOL" \
+   '.["_ceiling"] = {"parity": $c, "slug": $s, "width": ($w|tonumber), "ink": $ink, "ts": $t} | .ceilings //= {}' \
    recon/parity.json > "$T/pc.json" && mv "$T/pc.json" recon/parity.json
 
 echo "reproducibility ceiling: $C  (live vs live, $slug @${W})"

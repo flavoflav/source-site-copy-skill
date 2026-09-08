@@ -53,6 +53,21 @@ a +7.5% height error, and an agent caught it only by measuring.
   everything below it; the full-page diff then reports every lower band dirty.
   Fix the first `spec_conform.py --sections-only` finding, re-measure, then read
   bands.
+- `[rule]` **Look first, then measure.** The DPR-1 capture is the measurement
+  input and is too coarse to review at thumbnail size, so the loop optimised a
+  number it could see precisely and rarely looked at the page. A card variant
+  that never read its `body` prop shipped a 1584px band with 1384px of content
+  missing; the score could not see it. Open the full-resolution side-by-side
+  first and write what you see; `content_check.py` catches the never-rendered
+  prop mechanically.
+- `[rule]` **Per-page ceilings and the plateau rule are mechanical.** A page
+  capped by an unobtainable asset gets `parity.json.ceilings[slug]` the moment
+  the cap is known; two passes under 0.5 improvement stop the page. One
+  homepage burned 36 passes to finish at 78 under a Typekit font nobody recorded.
+- `[rule]` **Pin ink polarity once per site.** Auto-detection against the 128
+  cutoff flipped between passes on a site whose page mean sat at 128, making
+  scores non-comparable until `INK=dark` was forced. `ceiling.sh` records it;
+  `measure.sh` reads it.
 - `[rule]` **Coupled fixes probe together.** Correcting prose margins alone
   dropped `disclaimer` 87.6→83.8 because the drift had been masking a re-wrap.
   When two deltas act on the same axis, inject both at capture time and report
@@ -78,6 +93,23 @@ a +7.5% height error, and an agent caught it only by measuring.
   nodes was wrong; a pixel sample corrected it.
 
 ## Tokens and typography
+
+- `[rule]` **`@tailwindcss/typography` is conditional on the host resolving
+  plugins.** Canvas Workbench builds the global stylesheet through its own
+  Tailwind instance and emitted zero `.prose` rules with the plugin installed
+  (verified with both `@plugin` quoting styles). Count `.prose` rules in the
+  rendered preview's stylesheets; at zero, hand-write `.prose` and verify each
+  declaration with `prose_verify.py`.
+- `[rule]` **When live computes `normal`, ship `normal`.** A 21px `li`
+  line-height measured from one link-bearing row was wrong for every plain row
+  (17 points desktop, 30 mobile on a 47-row page). A fixed length derived from
+  one sample is a trap.
+- `[rule]` **Preflight is not the live baseline.** Deleting a rule does not
+  restore the UA default; restate it. Known collisions: list `margin/padding`,
+  `img { max-width: 100% }`, `* { border-style: solid }`.
+- `[rule]` **The spacer scale is the measured band-gap histogram.** A tidy
+  16/32/64/96/128 scale rounded a 60px CMS rhythm to 64 and drifted 44px into
+  the footer across one page.
 
 - `[rule]` **`cn()` is tailwind-merge and it treats unknown `text-<word>` as a
   colour.** `cn('text-body','text-primary-500')` drops one silently. Consume size
@@ -124,9 +156,32 @@ a +7.5% height error, and an agent caught it only by measuring.
 - `[rule]` **Chrome lives in `regions/`**, once, when the project has a
   `regionsDir` and `layout.jsx` renders `<Region>`. Inlining nav and footer into
   every page makes a one-line nav fix a 13-file edit.
-- `[rule]` **Navigation is its own first-class component**, never folded into a
-  "header" wrapper; dropdown, megamenu, mobile and sticky states are diffed
-  separately.
+- `[rule]` **Navigation is ONE component**, never decomposed into
+  header/link-list/nav-item/sub-nav/mega-menu siblings, whatever the generic
+  decomposition skills say. Seven nav components on one run cost 23% of all
+  commits, every bug a seam between them: a caret reserved only when a slot was
+  filled (60px of row width), a gutter counted twice (row shifted 60px), an
+  `expanded` flag that three components had to pass through. Gate: at most two
+  nav-ish component folders.
+- `[rule]` **Chrome is clustered on measurements, not class names.** Two
+  footers under one shared footer class name: 833px vs 261px. Shipping the wrong one
+  added +576px desktop to every page of a family. `classify.py` clusters on
+  measured header/footer height; more than one family means chrome leaves the
+  global regions and goes into the page specs, before the first page is built.
+- `[rule]` **Census before pages, components before pages.** Cross-page
+  template classification plus a shared band catalogue with a proven reference
+  implementation halved passes per page (17.0 → 8.4). One band key, N content
+  sets, never N designs.
+- `[rule]` **The page's `path` is the href the nav uses for it.** `/about-us`
+  vs `/about` was found after the page was built; `path_contract.py` fails it
+  before.
+- `[rule]` **The runtime `img.src` inside `<picture>` is the mobile crop.** The
+  desktop banner lives only in `<source srcset>`; 100% wrong-hero rate on one
+  run. Both derivatives as separate props, names pinned, aspect asserted with
+  exiftool before the prop is written.
+- `[rule]` **Third-party embeds hold their measured height and draw nothing.**
+  A fabricated substitute probed worse than white. When the height differs by
+  breakpoint, a `placeholder` with responsive heights.
 - `[rule]` **`sortMenu` returns a tree.** Parents carry `_hasSubmenu` and
   `_children`. Mapping every entry to `kind:'link'` collapses every megamenu and
   the user reports "dropdowns don't work". Walk the tree.
@@ -149,6 +204,10 @@ a +7.5% height error, and an agent caught it only by measuring.
 
 ## Acquia Source
 
+- `[rule]` **Menu links bind to the entity, not the alias.** `internal:/path`
+  stores the alias and breaks when an editor changes it. Create the page
+  shells first, then `entity:<type>/<id>`; `internal:` only for targets with no
+  entity in the build.
 - `[rule]` **`canvas pull` is destructive.** It deletes local components that
   don't exist remotely and reverts `global.css` and `pages/*.json`. Never on
   uncommitted work; never as a diagnostic.
@@ -207,6 +266,10 @@ a +7.5% height error, and an agent caught it only by measuring.
 
 ## Running with a fleet
 
+- `[rule]` **Never `git add -A` with more than one agent on the tree.** The
+  index is shared; it swept other agents' in-flight work into the wrong commit
+  three times on one run (one instance: −8.6 points, −5.6% height). Commit by
+  pathspec: `git commit -m ... -- <owned paths>`.
 - `[rule]` **Single-writer files:** `src/global.css`, `src/layout.jsx`,
   `regions/*.json`, every `src/components/*`. **Per-agent files:** `pages/*.json`
   for the pages that agent owns. A component fix noticed by a page agent is

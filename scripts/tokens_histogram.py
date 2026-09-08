@@ -30,9 +30,18 @@ def load(bp):
         yield p.stem.split('.')[0], json.loads(p.read_text())
 
 def histogram(bp):
-    typ, space, bg, fg, border, containers, radii, shadows, gaps, cols = (Counter() for _ in range(10))
+    typ, space, bg, fg, border, containers, radii, shadows, gaps, cols, bandgaps = (Counter() for _ in range(11))
     examples = defaultdict(list)
     for slug, spec in load(bp):
+        # Measured vertical gaps between consecutive sibling rects (sections and
+        # their children). The spacer scale is derived from THIS histogram - a
+        # design-system scale rounded to the nearest step drifted 44px into the
+        # footer across one 11-spacer page.
+        for parent in [{'kids': spec['sections']}] + [n for n, _ in walk({'kids': spec['sections']}) if n.get('kids')]:
+            ks = parent.get('kids') or []
+            for a, b in zip(ks, ks[1:]):
+                g = b['rect']['y'] - (a['rect']['y'] + a['rect']['h'])
+                if 0 < g < 400: bandgaps[g] += 1
         for n, depth in walk({'kids': spec['sections']}):
             s = n.get('s', {})
             fam = (s.get('fontFamily') or '').split(',')[0].strip(' "\'')
@@ -60,7 +69,7 @@ def histogram(bp):
             r = s.get('borderRadius')
             if r and r != '0px': radii[r] += 1
             if s.get('boxShadow'): shadows[s['boxShadow']] += 1
-    return dict(type=typ, spacing=space, gaps=gaps, gridColumns=cols, backgrounds=bg, text=fg, borders=border, containers=containers, radii=radii, shadows=shadows), examples
+    return dict(type=typ, spacing=space, gaps=gaps, bandGaps=bandgaps, gridColumns=cols, backgrounds=bg, text=fg, borders=border, containers=containers, radii=radii, shadows=shadows), examples
 
 def name_type_roles(typ):
     """Suggest role names: biggest size that is used as h1 → display/h1, etc. Heuristic; rename by hand."""
@@ -82,6 +91,7 @@ def main():
         },
         'spacing': [{'px': v, 'count': c} for v, c in desk['spacing'].most_common(24)],
         'gaps': [{'px': v, 'count': c} for v, c in desk['gaps'].most_common(12)],
+        'bandGaps': [{'px': v, 'count': c} for v, c in desk['bandGaps'].most_common(16)],
         'gridColumns': [{'columns': v, 'count': c} for v, c in desk['gridColumns'].most_common()],
         'containers': [{'px': v, 'count': c} for v, c in desk['containers'].most_common(6)],
         'colors': {
@@ -100,6 +110,7 @@ def main():
         print(f"  {t['size']:>3}px/{t['lineHeight']}  w{t['weight']:<4} {t['family']:<22} ×{t['count']}")
     print('SPACING:', ' '.join(f"{s['px']}×{s['count']}" for s in tokens['spacing'][:12]))
     print('GAPS:   ', ' '.join(f"{s['px']}×{s['count']}" for s in tokens['gaps'][:8]))
+    print('BAND GAPS (measured; the spacer scale):', ' '.join(f"{s['px']}×{s['count']}" for s in tokens['bandGaps'][:12]))
     print('CONTAINERS:', ' '.join(f"{s['px']}×{s['count']}" for s in tokens['containers']))
     print('BG:', ' '.join(f"{c['hex']}" for c in tokens['colors']['backgrounds'][:8]))
     print('TEXT:', ' '.join(f"{c['hex']}×{c['count']}" for c in tokens['colors']['text'][:8]))

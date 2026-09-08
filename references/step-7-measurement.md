@@ -303,8 +303,9 @@ logo wall pass four consecutive times.
 4. **Layout ledger clean** — no section-count mismatch, no unexplained shift
    (Stage 0). A count mismatch is a Step 6 page bug; fix it before any pixel
    work.
-5. **Render assertions pass** (Stage 0.5 below).
-6. **The side-by-side was reviewed** (Stage 6 below).
+5. **Render assertions and the content-rendered check pass** (Stage 0.5 below; `content_check.py`).
+6. **The full-resolution side-by-side was opened and a written read-out exists** in `recon/diffs/<slug>.md` (Stage 6 below).
+7. **Neither stopping rule fired** — the score is not within 2 of a recorded per-page ceiling (`parity.json.ceilings`), and the last two passes were not both under 0.5 improvement (`measure.sh` prints `STOP` / `PLATEAU`).
 
 ## Stage 0.5 — Render assertions (what pixels cannot tell you)
 
@@ -341,7 +342,12 @@ vips arrayjoin "/tmp/lp.png /tmp/wp.png" "recon/diffs/${slug}-sbs.png" \
   --across 2 --shim 12 --background "120 120 120"
 ```
 
-**Open the image and look at it.** Writing it to disk is not review. The ranked
+**Open the image and look at it, and write down what you see.** `measure.sh`
+writes two: `recon/diffs/<slug>-<bp>-sbs.png` (700px overview) and
+`recon/screens/review/<slug>-<bp>-sbs-full.png` (full resolution, for reading
+text and detail — the DPR-1 measurement capture is too coarse at thumbnail
+size, which is how a run optimised numbers it could see precisely and never
+noticed a component rendering none of its text). Writing it to disk is not review. The ranked
 bands from Stage 4 tell you *where* to look; they never substitute for looking.
 Every defect the original loop missed — wrong header colour, a logo wall
 rendering nothing, a duplicated hero image, a light band where the source is a

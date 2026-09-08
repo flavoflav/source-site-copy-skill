@@ -40,7 +40,10 @@ OP=less
 case "${INK:-auto}" in
   dark)  OP="less" ;;
   light) OP="more" ;;
-  *)     MEAN=$(vips avg "$T/a1.v"); OP=$(python3 -c "print('more' if float('$MEAN') < 128 else 'less')") ;;
+  *)     MEAN=$(vips avg "$T/a1.v"); OP=$(python3 -c "print('more' if float('$MEAN') < 128 else 'less')")
+         python3 -c "
+m=float('$MEAN')
+if abs(m-128) < 10: print(f'WARN parity.sh: base mean {m:.1f} is within 10 of the 128 cutoff; auto polarity is unstable here. Pin it: INK=dark or INK=light (ceiling.sh records it in parity.json._ceiling.ink)', file=__import__('sys').stderr)" ;;
 esac
 
 vips subtract "$T/a1.v" "$T/b1.v" "$T/d0.v"

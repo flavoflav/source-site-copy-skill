@@ -1,12 +1,16 @@
-# scripts/extract_blog.py — Stage 2: dumped HTML -> one structured JSON per post.
+# scripts/extract_blog.py [bundle] — Stage 2: dumped HTML -> one structured JSON per node.
+# Generic for any repeatable content bundle (blog, news, case_study, ...):
+#   python3 scripts/extract_blog.py <bundle>   reads recon/<bundle>/html, writes recon/<bundle>/raw
+# Add the site's real selectors at the top of extract() and prefer them over the heuristics.
 # bs4 owns all extraction: it tolerates the malformed markup real sites emit, runs
 # offline (re-tune a selector without re-scraping), and diffs cleanly between runs.
-import json, re
+import json, re, sys
 from pathlib import Path
 from bs4 import BeautifulSoup
 
-HTML_DIR = Path('recon/blog/html')
-OUT_DIR  = Path('recon/blog/raw'); OUT_DIR.mkdir(parents=True, exist_ok=True)
+BUNDLE   = sys.argv[1] if len(sys.argv) > 1 else 'blog'
+HTML_DIR = Path(f'recon/{BUNDLE}/html')
+OUT_DIR  = Path(f'recon/{BUNDLE}/raw'); OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 MONTHS  = 'January|February|March|April|May|June|July|August|September|October|November|December'
 DATE_RE = re.compile(rf'\b(?:{MONTHS})\s+\d{{1,2}},\s+\d{{4}}\b')

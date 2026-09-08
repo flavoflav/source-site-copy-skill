@@ -25,6 +25,11 @@ here so the reasoning next to each one survives.
 | `nav_capture.sh` + `nav_extract.js` | Step 1a: main + footer navigation, hover-opened panels, sticky and mobile states → `nav.json`, `footer-nav.json`, `_nav-*.png`. |
 | `capture.sh` | **The capture contract, executable.** Both sides of every diff run this (`--wb` / `--harness` for the build side). |
 | `capture_all.sh` | Runs `capture.sh` for every page in `pages.json`, both breakpoints, N parallel sessions, then the completeness gate. |
+| `classify.py` | **Step 2.0 census.** Chrome families clustered on measured header/footer height, band census across pages, renders-nothing list, `<picture>` hero sources → `recon/census.json`. |
+| `bands.py` | Shared band layer for multi-page runs: `band()`, `gap()` (raises on an unknown gap), `lift()` HTML→prose, `hold_height()` for embeds; reads `recon/bands.json`. |
+| `path_contract.py` | Step 6 gate: page `path` == the nav's href; writes `recon/navmap.json` for `resolveHref`. |
+| `content_check.py` | Stage 3b: every text prop in the page spec appears in the build's rendered text. |
+| `prose_verify.py` | Per-declaration check of hand-authored prose/list/img rules against live, per text role. |
 | `render_assert.js` | Render assertions + loaded fonts on both sides → `recon/render/`; compared by `measure.sh`. |
 | `flatten_iframe.js` | Hoists a preview harness's iframe into the parent; strips harness-injected chrome. |
 | `spec_extract.js` | The DOM walk → `recon/spec/<slug>.<bp>.json`. |
