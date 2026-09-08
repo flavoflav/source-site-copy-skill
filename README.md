@@ -4,7 +4,7 @@
 
 `site-copy` is a procedural skill for Claude that turns "copy this URL into Source" into a deterministic, eight-step pipeline. The output isn't a snapshot or an export — it's real Source artifacts that an editor can immediately log in and modify.
 
-The skill works against any **Canvas code-components project** (including Nebula-scaffolded ones), on both **Acquia Source** and local-only targets. It detects the project shape — Nebula scaffold, `regions/`, remote target — by inspecting your project and records it in `recon/project.json`.
+Three names, three things: **Nebula** is the scaffolding script and the local project directory it creates (site-copy runs from inside it); **Workbench** is that directory's local preview server; **Canvas** is the visual editor inside Source, whose code components and page layouts are what gets built; **Source** is Acquia Source, the remote CMS and the only push target. The skill records two flags in `recon/project.json`: whether the project has `regions/`, and whether the target is Source or Workbench-only.
 
 ---
 
@@ -173,9 +173,9 @@ The skill triggers on phrases naming a URL and a Source-side build target. You d
 
 Eight numbered steps plus two preflight gates. Each step writes its output to disk so the next step can read from it — which means crashes and token expiries don't lose more than the current step's work.
 
-### Step 0 — Project shape and lazy sub-skill loading
+### Step 0 — Identity check and lazy sub-skill loading
 
-The skill inspects your project for three flags — Nebula scaffold, `regions/`, and Acquia Source vs. local-only — then loads sub-skills only at the step that first needs them. The remote flag determines the push contract in Step 8. Step 0.5 copies the skill's `scripts/` into the project and runs `scripts/selftest.sh`, which lints every script and proves the scorer on known-answer images before any capture.
+The skill confirms it is inside a Nebula project (otherwise it stops and asks you to scaffold one), records the `regions/` and Source-vs-Workbench-only flags, then loads sub-skills only at the step that first needs them. The remote flag determines the push contract in Step 8. Step 0.5 copies the skill's `scripts/` into the project and runs `scripts/selftest.sh`, which lints every script and proves the scorer on known-answer images before any capture.
 
 ### Step 0.5 — Preflight
 

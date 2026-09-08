@@ -95,7 +95,7 @@ a +7.5% height error, and an agent caught it only by measuring.
 ## Tokens and typography
 
 - `[rule]` **`@tailwindcss/typography` is conditional on the host resolving
-  plugins.** Canvas Workbench builds the global stylesheet through its own
+  plugins.** Workbench builds the global stylesheet through its own
   Tailwind instance and emitted zero `.prose` rules with the plugin installed
   (verified with both `@plugin` quoting styles). Count `.prose` rules in the
   rendered preview's stylesheets; at zero, hand-write `.prose` and verify each
@@ -196,7 +196,7 @@ a +7.5% height error, and an agent caught it only by measuring.
   (`The value you selected is not a valid choice`). Only `text/html` is accepted;
   local validate does not catch it. Omit it for JSON-shaped strings.
 - `[rule]` **Hero may be a `<video>`.** Use `video.poster` when no `<img>` shows.
-- `[observed — verify]` **Harness chrome is not site styling.** Canvas Workbench
+- `[observed — verify]` **Harness chrome is not site styling.** Workbench
   injects `style="padding:1rem"` on `<main>` (sections measured 1408, not 1440)
   and serves the SPA shell with HTTP 200 for every `/media/...` path. Neutralise
   in the capture (`flatten_iframe.js`), verify assets by content-type and byte

@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="3188" viewBox="0 0 1500 3188" font-family="Helvetica, Arial, sans-serif">
+<rect width="1500" height="3188" fill="#ffffff"/>
+<defs><marker id="arr" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker></defs>
+<text x="560" y="24" text-anchor="middle" font-size="22" font-weight="bold" fill="#0f172a">site-copy skill - step flow</text>
+<rect x="250" y="40" width="620" height="44" rx="10" fill="#0f172a" stroke="#0f172a" stroke-width="2"/>
+<text x="560.0" y="68.0" text-anchor="middle" font-size="16" font-weight="bold" fill="#ffffff">Start: "copy &lt;url&gt; into Source / Workbench"</text>
+<rect x="270" y="118" width="580" height="106" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="146" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Project identity: Nebula dir · Canvas editor · Source CMS</text>
+<text x="286" y="168" font-size="13" fill="#0f172a">inside a Nebula project? canvas.config + src/components + Workbench dev server, else STOP</text>
+<text x="286" y="188" font-size="13" fill="#0f172a">flags: regions · remote = source | workbench-only</text>
+<text x="286" y="208" font-size="13" fill="#0f172a">=&gt; recon/project.json</text>
+<rect x="270" y="258" width="580" height="106" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="286" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 0 - load skills lazily</text>
+<text x="286" y="308" font-size="13" fill="#0f172a">local-power-tools now; agent-browser at Step 1a</text>
+<text x="286" y="328" font-size="13" fill="#0f172a">everything else at the step that first needs it</text>
+<text x="286" y="348" font-size="13" fill="#0f172a">override: navigation is ONE component; chrome is measured</text>
+<rect x="270" y="398" width="580" height="146" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="426" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 0.5 - pre-flight</text>
+<text x="286" y="448" font-size="13" fill="#0f172a">copy scripts/ into project, scripts/selftest.sh =&gt; SELFTEST OK</text>
+<text x="286" y="468" font-size="13" fill="#0f172a">git clean; commits by pathspec, never git add -A with a fleet</text>
+<text x="286" y="488" font-size="13" fill="#0f172a">sitemap.py =&gt; pages.json + urls-all.json (content-type candidates)</text>
+<text x="286" y="508" font-size="13" fill="#0f172a">ONE AskUserQuestion: push contract / content types / component library</text>
+<text x="286" y="528" font-size="13" fill="#0f172a">Source MCP gate (remote = source): tools present, binding verified</text>
+<rect x="270" y="578" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="606" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 1 - capture</text>
+<text x="286" y="628" font-size="13" fill="#0f172a">1a nav_capture.sh =&gt; nav.json, footer-nav.json, _nav-*.png (review it)</text>
+<text x="286" y="648" font-size="13" fill="#0f172a">1b pages.json (cap 12, --all for a full crawl)</text>
+<text x="286" y="668" font-size="13" fill="#0f172a">1c capture_all.sh 3 =&gt; spec + raw + html + render + screenshots, both breakpoints</text>
+<text x="286" y="688" font-size="13" fill="#0f172a">1.5 css_extract (fonts, breakpoints) · tokens_histogram · fingerprint</text>
+<rect x="270" y="738" width="580" height="86" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="286" y="766" text-anchor="start" font-size="16" font-weight="bold" fill="#78350f">GATE - spec_verify.py on every page</text>
+<text x="286" y="788" font-size="13" fill="#78350f">coverage &gt;= 90% of scrollHeight, full-bleed section present</text>
+<text x="286" y="808" font-size="13" fill="#78350f">fonts fetched or recorded as known ceiling</text>
+<polygon points="560.0,858 710,893.0 560.0,928 410,893.0" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="560.0" y="899.0" text-anchor="middle" font-size="15" font-weight="bold" fill="#14532d">More than 3 pages?</text>
+<rect x="270" y="962" width="580" height="146" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="990" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 2.0 - template &amp; chrome census</text>
+<text x="286" y="1012" font-size="13" fill="#0f172a">classify.py =&gt; recon/census.json</text>
+<text x="286" y="1032" font-size="13" fill="#0f172a">families clustered on MEASURED header/footer height (never class names)</text>
+<text x="286" y="1052" font-size="13" fill="#0f172a">band census by structural fingerprint; renders-nothing list; &lt;picture&gt; heroes</text>
+<text x="286" y="1072" font-size="13" fill="#0f172a">recon/bands.json + scripts/bands.py: one band key, N content sets</text>
+<text x="286" y="1092" font-size="13" fill="#0f172a">component wave: build every shared band type BEFORE any page</text>
+<rect x="270" y="1142" width="580" height="106" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="1170" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 2 - decompose</text>
+<text x="286" y="1192" font-size="13" fill="#0f172a">catalog-proposal + screenshots =&gt; components.md / catalog.json</text>
+<text x="286" y="1212" font-size="13" fill="#0f172a">Spec lines per breakpoint read from recon/spec (mandatory)</text>
+<text x="286" y="1232" font-size="13" fill="#0f172a">one component with variants, never two look-alikes; Base: when library installed</text>
+<rect x="270" y="1282" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="1310" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 3 - name the measured tokens</text>
+<text x="286" y="1332" font-size="13" fill="#0f172a">tokens-named.json; spacing scale = bandGaps histogram</text>
+<text x="286" y="1352" font-size="13" fill="#0f172a">font @import first line; tailwind-merge rules for size tokens</text>
+<text x="286" y="1372" font-size="13" fill="#0f172a">prose: plugin if the host emits .prose rules, else hand-written + prose_verify.py</text>
+<text x="286" y="1392" font-size="13" fill="#0f172a">preflight is not the live baseline: restate UA defaults</text>
+<rect x="270" y="1442" width="580" height="106" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="1470" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 4 - media</text>
+<text x="286" y="1492" font-size="13" fill="#0f172a">scan (heroes from &lt;picture&gt;&lt;source&gt;, both derivatives, names pinned)</text>
+<text x="286" y="1512" font-size="13" fill="#0f172a">aria2c -&gt; exiftool (aspect asserted) -&gt; vips convert</text>
+<text x="286" y="1532" font-size="13" fill="#0f172a">remote = source: create_media + signed PUT =&gt; media-target-ids.json (saved per batch)</text>
+<polygon points="560.0,1582 720,1617.0 560.0,1652 400,1617.0" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="560.0" y="1623.0" text-anchor="middle" font-size="15" font-weight="bold" fill="#14532d">Remote = Acquia Source?</text>
+<rect x="270" y="1686" width="580" height="106" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="1714" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 4b - menus on Source (before components)</text>
+<text x="286" y="1736" font-size="13" fill="#0f172a">create page shells =&gt; entity ids</text>
+<text x="286" y="1756" font-size="13" fill="#0f172a">create_menu / create_menu_item with entity:&lt;type&gt;/&lt;id&gt; (never the alias)</text>
+<text x="286" y="1776" font-size="13" fill="#0f172a">publish_auto_saves; verify /api/menu_items/&lt;name&gt; serves</text>
+<rect x="270" y="1826" width="580" height="86" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="1854" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 4c - content types (only bundles the user chose)</text>
+<text x="286" y="1876" font-size="13" fill="#0f172a">fields -&gt; create_content_type -&gt; two-stage scrape (browser dump + bs4)</text>
+<text x="286" y="1896" font-size="13" fill="#0f172a">heroes to jpg -&gt; create_media; batch_create_nodes; one SWR component per bundle</text>
+<rect x="270" y="1946" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="1974" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 5 - build components</text>
+<text x="286" y="1996" font-size="13" fill="#0f172a">order: navigation -&gt; footer -&gt; common -&gt; shared -&gt; unique</text>
+<text x="286" y="2016" font-size="13" fill="#0f172a">examples = production content on Source: none on content-carrying props</text>
+<text x="286" y="2036" font-size="13" fill="#0f172a">prop id = camelCase(title); code:fix before canvas validate</text>
+<text x="286" y="2056" font-size="13" fill="#0f172a">numeric gate: spec_conform.py --section, 1440 and 375</text>
+<rect x="270" y="2106" width="580" height="86" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="286" y="2134" text-anchor="start" font-size="16" font-weight="bold" fill="#78350f">GATES - per component</text>
+<text x="286" y="2156" font-size="13" fill="#78350f">spec_conform exit 0 · parity.sh &gt;= 90 with blank margin &gt;= 10</text>
+<text x="286" y="2176" font-size="13" fill="#78350f">navigation is ONE component (&lt;= 2 nav-ish folders)</text>
+<rect x="270" y="2226" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="2254" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 6 - regions and pages</text>
+<text x="286" y="2276" font-size="13" fill="#0f172a">regions/ only when the census found ONE chrome family (else per-page chrome cutover)</text>
+<text x="286" y="2296" font-size="13" fill="#0f172a">pagelib.py node()/emit(): parent before child; bands.py band()/gap()/lift()</text>
+<text x="286" y="2316" font-size="13" fill="#0f172a">third-party embeds: hold_height(), draw nothing</text>
+<text x="286" y="2336" font-size="13" fill="#0f172a">GATE: canvas validate + path_contract.py (page path == nav href) =&gt; navmap.json</text>
+<rect x="270" y="2386" width="580" height="86" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="2414" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 6.5 - harness pre-flight (once)</text>
+<text x="286" y="2436" font-size="13" fill="#0f172a">assets by content-type + bytes, never status code</text>
+<text x="286" y="2456" font-size="13" fill="#0f172a">harness chrome (padding on &lt;main&gt;) neutralised in capture, never in layout code</text>
+<rect x="270" y="2506" width="580" height="86" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="2534" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 7 - ceiling (once per site)</text>
+<text x="286" y="2556" font-size="13" fill="#0f172a">ceiling.sh =&gt; parity.json._ceiling + pinned ink polarity</text>
+<text x="286" y="2576" font-size="13" fill="#0f172a">ceiling below target? tell the user before any pass</text>
+<rect x="270" y="2626" width="580" height="166" rx="10" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>
+<text x="286" y="2654" text-anchor="start" font-size="16" font-weight="bold" fill="#312e81">Step 7 - diff loop (per pass)</text>
+<text x="286" y="2676" font-size="13" fill="#312e81">capture_all.sh --wb / --harness (both breakpoints, parallel), then</text>
+<text x="286" y="2696" font-size="13" fill="#312e81">measure.sh: ledger -&gt; render + content_check -&gt; crop -&gt; controls -&gt; parity.sh</text>
+<text x="286" y="2716" font-size="13" fill="#312e81">  -&gt; diff mask -&gt; bands named -&gt; side-by-sides -&gt; locked ledger append</text>
+<text x="286" y="2736" font-size="13" fill="#312e81">LOOK FIRST: full-res sbs, written read-out in recon/diffs/&lt;slug&gt;.md</text>
+<text x="286" y="2756" font-size="13" fill="#312e81">ladder: ledger -&gt; render -&gt; ink.py -&gt; spec_conform -&gt; regions; probe before edit</text>
+<text x="286" y="2776" font-size="13" fill="#312e81">fix -&gt; difft -&gt; commit by pathspec -&gt; tag -&gt; hash-gated re-diff</text>
+<polygon points="560.0,2826 730,2861.0 560.0,2896 390,2861.0" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="560.0" y="2867.0" text-anchor="middle" font-size="15" font-weight="bold" fill="#14532d">Page passes all 6 gates?</text>
+<rect x="270" y="2930" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="286" y="2958" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 8 - validate, push, report</text>
+<text x="286" y="2980" font-size="13" fill="#0f172a">code:fix + canvas validate clean</text>
+<text x="286" y="3000" font-size="13" fill="#0f172a">Source: components via CLI (never --include-pages / reconcile-media / pull)</text>
+<text x="286" y="3020" font-size="13" fill="#0f172a">pages via MCP batch_add_components_to_page, scalar MIDs; MID pass after any push</text>
+<text x="286" y="3040" font-size="13" fill="#0f172a">SITE_COPY_REPORT.md generated from the ledger (parity, blank, self, height)</text>
+<rect x="460" y="3090" width="200" height="44" rx="10" fill="#0f172a" stroke="#0f172a" stroke-width="2"/>
+<text x="560.0" y="3118.0" text-anchor="middle" font-size="16" font-weight="bold" fill="#ffffff">Done</text>
+<rect x="950" y="2656" width="420" height="106" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="966" y="2684" text-anchor="start" font-size="16" font-weight="bold" fill="#78350f">Stopping rules (measure.sh prints them)</text>
+<text x="966" y="2706" font-size="13" fill="#78350f">STOP: within 2 of parity.json.ceilings[slug]</text>
+<text x="966" y="2726" font-size="13" fill="#78350f">PLATEAU: two passes &lt; 0.5 =&gt; structural cause or ceiling</text>
+<text x="966" y="2746" font-size="13" fill="#78350f">record the residual in recon/diffs/&lt;slug&gt;.md</text>
+<rect x="950" y="418" width="420" height="106" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="966" y="446" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Running with a fleet</text>
+<text x="966" y="468" font-size="13" fill="#0f172a">ownership table in recon/BRIEF.md</text>
+<text x="966" y="488" font-size="13" fill="#0f172a">page agent finds a component bug =&gt; probe + report, not fix</text>
+<text x="966" y="508" font-size="13" fill="#0f172a">commit only owned paths</text>
+<rect x="950" y="588" width="420" height="106" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="966" y="616" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Capture contract (capture.sh, both sides)</text>
+<text x="966" y="638" font-size="13" fill="#0f172a">viewport = target + scrollbar, DPR 1, clientWidth asserted</text>
+<text x="966" y="658" font-size="13" fill="#0f172a">overlays stripped, animations frozen, fonts loaded, scroll-through</text>
+<text x="966" y="678" font-size="13" fill="#0f172a">spec + render assertions in the same DOM state</text>
+<rect x="950" y="992" width="420" height="86" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="966" y="1020" text-anchor="start" font-size="16" font-weight="bold" fill="#78350f">Chrome census outcome</text>
+<text x="966" y="1042" font-size="13" fill="#78350f">1 family  =&gt; chrome in regions/</text>
+<text x="966" y="1062" font-size="13" fill="#78350f">&gt;1 family =&gt; chrome in page specs (regions are global)</text>
+<rect x="950" y="2808" width="420" height="106" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="966" y="2836" text-anchor="start" font-size="16" font-weight="bold" fill="#78350f">The 6 pass gates</text>
+<text x="966" y="2858" font-size="13" fill="#78350f">parity &gt;= 97 · self &gt; 99.9 and score - blank &gt;= 10</text>
+<text x="966" y="2878" font-size="13" fill="#78350f">height delta within 10% · layout ledger clean</text>
+<text x="966" y="2898" font-size="13" fill="#78350f">render + content assertions · side-by-side read-out written</text>
+<line x1="560.0" y1="84" x2="560.0" y2="118" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="224" x2="560.0" y2="258" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="364" x2="560.0" y2="398" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="544" x2="560.0" y2="578" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="704" x2="560.0" y2="738" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="824" x2="560.0" y2="858" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="928" x2="560.0" y2="962" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1108" x2="560.0" y2="1142" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1248" x2="560.0" y2="1282" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1408" x2="560.0" y2="1442" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1548" x2="560.0" y2="1582" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1652" x2="560.0" y2="1686" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1792" x2="560.0" y2="1826" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="1912" x2="560.0" y2="1946" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2072" x2="560.0" y2="2106" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2192" x2="560.0" y2="2226" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2352" x2="560.0" y2="2386" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2472" x2="560.0" y2="2506" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2592" x2="560.0" y2="2626" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2792" x2="560.0" y2="2826" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="2896" x2="560.0" y2="2930" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="560.0" y1="3056" x2="560.0" y2="3090" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<text x="568.0" y="950" font-size="13" font-weight="bold" fill="#334155">yes</text>
+<text x="720" y="898.0" font-size="13" font-weight="bold" fill="#334155">no -&gt; Step 2</text>
+<path d="M710,893.0 H890 V1162 H820" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<text x="568.0" y="1674" font-size="13" font-weight="bold" fill="#334155">yes</text>
+<text x="280" y="1622.0" font-size="13" font-weight="bold" fill="#334155">workbench-only -&gt; Step 5</text>
+<path d="M400,1617.0 H260 V1966 H300" fill="none" stroke="#334155" stroke-width="2" marker-end="url(#arr)"/>
+<text x="568.0" y="2918" font-size="13" font-weight="bold" fill="#334155">all pages yes</text>
+<text x="215" y="2866.0" font-size="13" font-weight="bold" fill="#334155">no -&gt; next pass</text>
+<path d="M390,2861.0 H230 V2656 H300" fill="none" stroke="#6d28d9" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+<rect x="40" y="3128" width="26" height="18" rx="4" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+<text x="74" y="3142" font-size="13" fill="#0f172a">step</text>
+<rect x="220" y="3128" width="26" height="18" rx="4" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+<text x="254" y="3142" font-size="13" fill="#0f172a">gate / rule</text>
+<rect x="400" y="3128" width="26" height="18" rx="4" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+<text x="434" y="3142" font-size="13" fill="#0f172a">decision</text>
+<rect x="580" y="3128" width="26" height="18" rx="4" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>
+<text x="614" y="3142" font-size="13" fill="#0f172a">loop</text>
+<rect x="760" y="3128" width="26" height="18" rx="4" fill="#f1f5f9" stroke="#64748b" stroke-width="2"/>
+<text x="794" y="3142" font-size="13" fill="#0f172a">side note</text>
+</svg>

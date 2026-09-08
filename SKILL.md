@@ -1,12 +1,12 @@
 ---
 name: site-copy
 description: >-
-  Copy a live website into Acquia Source (Canvas or Nebula) Workbench as components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR. Full migration — visual clone to ≥97% parity, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types with image fields, body HTML, and entity references, not hardcoded into static pages. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
+  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types — built and verified in the local Nebula project's Workbench, then pushed to Source —  with React components that render nodes via SWR. Full migration — visual clone to ≥97% parity, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types with image fields, body HTML, and entity references, not hardcoded into static pages. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
 ---
 
-# Site Copy to Source Workbench
+# Site Copy into Acquia Source
 
-Copy **$ARGUMENTS** into local Acquia Source Workbench.
+Copy **$ARGUMENTS** into Acquia Source: build it as Canvas components and pages inside the local Nebula project, verify parity in Workbench, push to Source.
 
 ## The score, defined once
 
@@ -20,17 +20,25 @@ Every gotcha from past runs lives in **[references/lessons.md](references/lesson
 
 ---
 
-## Project shape (decide before anything else)
+## Three names, three things (read before pre-flight)
 
-Every target is a **Canvas code-components project**: `canvas.config.*`, `src/components/*/component.yml`, `npx canvas validate|push`. There is no separate "Nebula pipeline". Detect three flags and write them to `recon/project.json`:
+These are used precisely everywhere below. Past runs stalled on "Canvas vs Nebula" questions because they were treated as alternatives; they are not.
+
+| Name | What it is | Where it appears in this skill |
+|---|---|---|
+| **Nebula** | The scaffolding script and the **local project directory it creates**. site-copy is invoked from inside a Nebula project: `canvas.config.json`, `src/components/*/component.yml`, `pages/`, `regions/`, `src/global.css`, and the Workbench dev server (`npm run dev` → `canvas-workbench`). The `nebula-*` skills describe this directory's conventions. | every local step: capture, build, preview, measure |
+| **Workbench** | The local preview server inside the Nebula project. It renders the components and page specs and is the **build side of every diff**. Nothing on Workbench is visible to anyone else. | Steps 5–7 |
+| **Canvas** | The **visual editor inside Source**. What you build are Canvas code components (`component.yml` + React) and Canvas page/region layouts. The `canvas` CLI validates locally and pushes components to Canvas; pages and regions on Source are authored through Source MCP. | component contract, validation, push |
+| **Source** | **Acquia Source, the remote CMS** that hosts Canvas, media, menus, content types and the live site. The only remote target this skill has. | Steps 4, 4b, 4c, 8 |
+
+**Pre-flight identity check.** `canvas.config.json` + `src/components/` + a `dev` script that runs `canvas-workbench` = you are inside a Nebula project. If any is missing, **stop and ask the user to scaffold one with the Nebula script and re-run from inside it**; never scaffold speculatively and never write components anywhere else.
+
+Two flags go into `recon/project.json`:
 
 | Flag | Signal | Effect |
 |---|---|---|
-| `nebulaScaffold` | `AGENTS.md` says the repo was scaffolded from Nebula; `nebula-*` skills under `.agents/skills/` or `.claude/skills/`; an `examples/components/` tree | Load the `nebula-*` **convention** skills at Steps 5–6 (component creation from examples, validation, Workbench pages). Capture, decompose, tokens, gates and diff are unchanged. |
-| `regions` | `canvas.config` has `regionsDir` and `layoutPath` renders `<Region name=…>` | Chrome (navigation, footer) is authored **once** in `regions/*.json` (Step 6), never inlined per page. |
-| `remote` | `CANVAS_SITE_URL` (`.env`, `.env.local`, shell, MCP config) ends with `.cms.acquia.site`, or the user says Acquia Source | `source`: pages and media go through Source MCP; the CLI contract in Step 8 is narrow. Otherwise `local`. Getting this wrong later destroys local work. |
-
-If none of the Canvas signals is present, stop and ask: this skill needs a Canvas project to write into (create one with `@drupal-canvas/create` first).
+| `regions` | `canvas.config` has `regionsDir` and `layoutPath` renders `<Region name=…>` | Chrome (navigation, footer) is authored **once** in `regions/*.json` (Step 6) when the census finds one chrome family, never inlined per page. |
+| `remote` | `source` when `CANVAS_SITE_URL` (`.env`, `.env.local`, shell, MCP config) ends with `.cms.acquia.site` or the user names Acquia Source; `workbench-only` when the user scoped the run to a local copy | `source`: media, menus, content types and pages go to Source through Source MCP and components through the narrow CLI contract (Step 8). `workbench-only`: nothing leaves the machine; Steps 4b, 4c and 8's push are skipped and reported as such. Getting this wrong later destroys local work. |
 
 ---
 
@@ -49,9 +57,9 @@ Everything else loads at the step that first needs it. A resumed run does not re
 | Step 3 | `canvas-styling-conventions` | token vocabulary |
 | Step 4b | `canvas-navigation-components`; `acquia-source-navigation-menus` (Source only) | nav data patterns; menu creation via MCP |
 | Step 4c | `canvas-content-templates` + `references/step-4c-content-types.md` + `references/content-type-migration.md` | only if the user opted into content types |
-| Step 5 | `canvas-component-definition`, `canvas-component-metadata`, `canvas-component-composability`, `canvas-component-utils`, `canvas-data-fetching`, `canvas-workbench`, `canvas-source-lessons-learned`; **+** `nebula-component-creation`, `nebula-component-validation` when `nebulaScaffold` | authoring contract; cross-project error reference |
-| Step 6 | `canvas-page-definition`, `canvas-regions`; `acquia-source-canvas-pages` (Source; if not installed, Step 8's MCP contract below is self-contained — proceed); **+** `nebula-workbench-pages`, `nebula-node-page-scaffold` when `nebulaScaffold` | page and region specs |
-| Step 7 | `references/step-7-measurement.md`; `nebula-visual-verification` (optional, when `nebulaScaffold`) | the measurement pipeline |
+| Step 5 | `canvas-component-definition`, `canvas-component-metadata`, `canvas-component-composability`, `canvas-component-utils`, `canvas-data-fetching`, `canvas-workbench`, `canvas-source-lessons-learned`; `nebula-component-creation`, `nebula-component-validation` (this directory's conventions) | the Canvas component contract; cross-project error reference |
+| Step 6 | `canvas-page-definition`, `canvas-regions`; `acquia-source-canvas-pages` (Source; if not installed, Step 8's MCP contract below is self-contained — proceed); `nebula-workbench-pages`, `nebula-node-page-scaffold` (this directory's conventions) | page and region specs |
+| Step 7 | `references/step-7-measurement.md`; `nebula-visual-verification` (optional) | the measurement pipeline |
 | Step 8 | `canvas-component-push` | dependency-order retries |
 
 If a skill in this table is missing when its step arrives and its content is not duplicated here, stop and tell the user which one.
@@ -70,7 +78,7 @@ If a skill in this table is missing when its step arrives and its content is not
 2. **Commit checkpoints, by pathspec.** After each batch: `git commit -m "wip: site-copy <stage>" -- <paths you own>`. **Never `git add -A` or a bare `git commit` when more than one agent works the tree**: the index is shared, so it sweeps other agents' in-flight edits into the wrong commit (three times on one run; one instance cost 8.6 points and 5.6% of page height). Git is the only recovery path from a destructive `canvas pull`, so commit often, but only what you own (ownership table in Step 7).
 3. **Page inventory, before the questions.** `python3 scripts/sitemap.py <url>` reads `sitemap.xml` (one request, every URL) and writes `recon/urls-all.json` grouped by path prefix plus a capped `recon/pages.json`. Repeated prefixes (`/blog/…` ×17) are the content-type candidates. If there is no sitemap it falls back to `recon/nav.json`, so run it again after Step 1a.
 4. **One round of questions, one `AskUserQuestion` call** (plain text if the tool is unavailable), then wait:
-   - **Push contract.** "This is a Canvas project{, Nebula-scaffolded}{, with regions} targeting {Acquia Source | local-only}. I will push components only via `canvas push --yes --include-pages false --include-content-templates false` and never run `--include-pages`, `canvas reconcile-media` or `canvas pull` against Source. Pages and media go through Source MCP. Confirm?"
+   - **Push contract.** "We are inside a Nebula project{ with regions}. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components only via `canvas push --yes --include-pages false --include-content-templates false` and never run `--include-pages`, `canvas reconcile-media` or `canvas pull` against Source. Pages and media go through Source MCP. Confirm?"
    - **Content types.** List the repeated prefixes from `urls-all.json` with counts and ask which become Drupal content types; one-off pages stay static. Record in `recon/content-types.json`. The editor workflow is the user's call.
    - **Component library (Canvas).** "Use the Acquia Source Component Library (https://github.com/flavoflav/source-components) as the base? It installs 65 primitives into `src/components` so the work is restyling, not deriving." Record in `recon/component-library.json`.
 5. **Source MCP gate (remote = source).** The Source MCP server's tools are named `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`, `list_entities`, and for Step 4c `create_content_type`, `batch_add_fields_to_content_type`, `batch_create_nodes`; the `mcp__<server>__` prefix is assigned by the harness and varies, so match on the bare name. If they are absent, stop and ask the user to connect the server; do not go past Step 3 without it. **Verify the binding:** `list_entities(entity_type="node", limit=1)` and check `canonicalUrl` matches the site the user is working on; if not, the session is bound to a sibling install and the user must re-auth before any write (re-auth is a harness action you cannot trigger).
@@ -206,7 +214,7 @@ All flowing rich text renders under one `.prose` rule set; never hand-roll per-b
 agent-browser --session t eval '[...document.styleSheets].flatMap(s=>{try{return[...s.cssRules]}catch{return[]}}).filter(r=>/\.prose/.test(r.selectorText||"")).length'
 ```
 
-Run it against the rendered preview (inside the iframe when the harness has one). **Zero means the host does not resolve project plugins** — Canvas Workbench builds the global stylesheet through its own Tailwind instance and this was verified at zero rules with both `@plugin` quoting styles — so uninstall it and hand-write `.prose` in `global.css` from the measured type roles. Either way, tune to the Step 3 tokens so a bare `prose` block matches live, apply `prose` (usually `prose max-w-none`) to every article body and every `dangerouslySetInnerHTML` block, and **verify every declaration against live** with `python3 scripts/prose_verify.py <slug>` on a prose-heavy page once the build side is captured: it compares the most common computed value per text role (p, li, h2, h3, a, img) on both sides and prints each mismatch. A hand-written `.prose` shipped five wrong values on one run, each compounding down the page. **When live computes `normal`, ship `normal`** — a line-height measured from one link-bearing row was wrong for every plain row.
+Run it against the rendered preview (inside the iframe when the harness has one). **Zero means the host does not resolve project plugins** — Workbench (the Nebula dev server) builds the global stylesheet through its own Tailwind instance and this was verified at zero rules with both `@plugin` quoting styles — so uninstall it and hand-write `.prose` in `global.css` from the measured type roles. Either way, tune to the Step 3 tokens so a bare `prose` block matches live, apply `prose` (usually `prose max-w-none`) to every article body and every `dangerouslySetInnerHTML` block, and **verify every declaration against live** with `python3 scripts/prose_verify.py <slug>` on a prose-heavy page once the build side is captured: it compares the most common computed value per text role (p, li, h2, h3, a, img) on both sides and prints each mismatch. A hand-written `.prose` shipped five wrong values on one run, each compounding down the page. **When live computes `normal`, ship `normal`** — a line-height measured from one link-bearing row was wrong for every plain row.
 
 With the plugin, **reset the three defaults that reliably fight measured values** (20–40 points per prose page on a verified run):
 
@@ -232,7 +240,7 @@ Live renders on UA defaults; the build renders on Tailwind preflight. **Deleting
 
 ## Step 4 — Images: scan, download, validate, convert, upload
 
-**Scan → `aria2c` → `exiftool` → `vips` → Source MCP `create_media`. No CLI media commands. Remote target `local`: stop after the convert step; the local files under `public/media/` are what Workbench serves.**
+**Scan → `aria2c` → `exiftool` → `vips` → Source MCP `create_media`. No CLI media commands. Remote `workbench-only`: stop after the convert step; the local files under `public/media/` are what Workbench serves.**
 
 The Canvas CLI's media upload endpoint (`/canvas/api/v0/media/image/upload`) 503s in bursts on Source for every source format. Never `canvas reconcile-media` or `--include-pages` against Source.
 
@@ -259,7 +267,7 @@ No `https://` CDN URLs and no `data:` URIs in page or region JSON: `grep -rE '"s
 
 ## Step 4b — Menus on Source (main + footer) via MCP, before the components that consume them
 
-**Remote = source: mandatory. Remote = local: skip the MCP calls, but the components still take `menuMachineName` and fall back to `itemsJson` / `FALLBACK_LINKS` so they work when a menu exists.** If the menus don't exist when a page first renders, the JSON:API call returns empty and the component falls through to its placeholder, destroying parity for the whole diff loop. Reference: `acquia-source-navigation-menus`.
+**Remote = source: mandatory. Remote = workbench-only: skip the MCP calls, but the components still take `menuMachineName` and fall back to `itemsJson` / `FALLBACK_LINKS` so they work when a menu exists.** If the menus don't exist when a page first renders, the JSON:API call returns empty and the component falls through to its placeholder, destroying parity for the whole diff loop. Reference: `acquia-source-navigation-menus`.
 
 1. **Create the menus** from `menuMachineName` in `recon/nav.json` and `recon/footer-nav.json`: `create_menu(id="main-nav", label="Main Navigation")`, `create_menu(id="footer-nav", label="Footer Navigation")`. Lowercase, ≤ 32 chars, and not `main`/`footer` (reserved on many installs).
 2. **Create the page shells first, then link to the entity.** `internal:/path` stores the *alias*; when an editor changes the alias the menu link breaks or points at a stale path, because it was never bound to the entity. So for every in-build page, call `create_canvas_page(title, path)` now (an empty shell; Step 8 fills it), record `{slug, entity_type, id}` in `recon/source-pages.json`, and link with **`entity:<entity_type>/<id>`** (`entity:node/<nid>` for content-type nodes, the Canvas page entity type and id the create call returns for Canvas pages). Drupal then resolves through the alias system at render time and inherits redirects. Use `internal:/path` **only** for targets with no entity in this build, `route:<nolink>` for panel parents without a destination, `https://…` for external.
@@ -284,7 +292,7 @@ Workflow and decisions: [references/step-4c-content-types.md](references/step-4c
 
 ## Step 5 — Build components as primitives
 
-Order: **navigation → footer → other common → shared → unique.** Library-based entries are restyled in place from their `Base:` line (classes, variants, spacing, type; prop and slot contracts untouched); `new` entries are authored per `canvas-component-definition` and `canvas-component-metadata` (and `nebula-component-creation` when scaffolded).
+Order: **navigation → footer → other common → shared → unique.** Library-based entries are restyled in place from their `Base:` line (classes, variants, spacing, type; prop and slot contracts untouched); `new` entries are authored per `canvas-component-definition` and `canvas-component-metadata` (and `nebula-component-creation`, this directory's convention).
 
 Every component: built **from its Spec lines**, not the screenshot (look at the screenshot to understand the design, read the spec to build it); all content via props; all design via tokens; flowing text through `prose`; variants as props, never new components.
 
@@ -392,7 +400,7 @@ After every 3–4 components: `npm run code:fix && npx canvas validate`, fix imm
 Generate specs with `scripts/pagelib.py`, never by hand: `node(component, props, slots)` + `emit()` produce an `elements` map in the **required order — a parent must precede every child it references from a slot**, or validation fails with `references unknown or out-of-order parent`. `img(src, alt, w, h)` yields the local object form from `recon/media.json`; `write_page()` / `write_region()` serialise.
 
 1. **Regions first — only when the census found one chrome family.** `regions/header.json` holds the `navigation` component (`menuMachineName: "main-nav"`); `regions/footer.json` holds `footer` (`menuMachineName: "footer-nav"`, chrome props). `layout.jsx` renders them on every page; page JSON then contains **only** main content. Per `canvas-regions`. **Regions are global**: one `RegionsProvider` per app, no per-page override. **Cutover procedure when the census finds >1 family** (do it before the first page, never mid-run): empty `regions/*.json`, remove the `<Region>` calls from `layout.jsx`, add the family's header and footer as the first and last nodes in every page spec through `bands.py` (`band('header-A')`, `band('footer-B')`), and record `chrome: "per-page"` in `recon/project.json`. Doing this late means editing every build script at once.
-2. **Pages** per `canvas-page-definition` (`nebula-workbench-pages` when scaffolded), assembled from `recon/bands.json` through `scripts/bands.py`: components in live-site order, real content via props, `itemsJson` only when the megamenu needs structure the Drupal menu cannot represent. Homepage first, then the two most representative pages, then the rest. **Path contract**: the page's `path` is the href the navigation uses for it, verified mechanically.
+2. **Pages** per `canvas-page-definition` (`nebula-workbench-pages` for this directory), assembled from `recon/bands.json` through `scripts/bands.py`: components in live-site order, real content via props, `itemsJson` only when the megamenu needs structure the Drupal menu cannot represent. Homepage first, then the two most representative pages, then the rest. **Path contract**: the page's `path` is the href the navigation uses for it, verified mechanically.
 3. **Third-party embeds** (calendars, social timelines, maps, video walls): never fabricate a substitute — one probed worse than white. `hold_height(desktop, mobile)` emits a `placeholder` component that holds the measured height and draws nothing, keeping every band below it on its live y; record it as a known residual in `recon/diffs/<slug>.md`. Build the `placeholder` component once (an empty div with responsive heights) when the census lists any embed.
 4. After every 3 pages: `npx canvas validate && python3 scripts/path_contract.py`, commit by pathspec. `path_contract.py` fails on any page whose declared `path` differs from the nav's href (one run declared `/about-us` against a nav that pointed at `/about`, found after the build) and writes `recon/navmap.json` for the nav's `resolveHref`.
 
@@ -405,7 +413,7 @@ Literal after-the-fact fixes across generated specs use `sd` across `pages/*.jso
 The preview harness is not the site; both of these look like *your* build being wrong.
 
 1. **Assets, by content-type and byte count, never status code.** An SPA harness answers 200 for every path: `curl -s -o /dev/null -w '%{content_type} %{size_download}\n' <preview-origin>/media/<real-image>` must print `image/jpeg <bytes>`, not `text/html 757`. Fix the static mount before diffing anything.
-2. **Harness box model.** Canvas Workbench injects `style="padding: 1rem"` on `<main>` (sections measure 1408 instead of 1440). `scripts/flatten_iframe.js` neutralises it at capture time. **An artefact the harness adds is removed in the capture, never compensated for in layout or component code** — that hack would ship to production.
+2. **Harness box model.** Workbench injects `style="padding: 1rem"` on `<main>` (sections measure 1408 instead of 1440). `scripts/flatten_iframe.js` neutralises it at capture time. **An artefact the harness adds is removed in the capture, never compensated for in layout or component code** — that hack would ship to production.
 
 ---
 
@@ -484,7 +492,7 @@ Scoring with anything but `parity.sh` · reporting a score without its controls 
 
 ## Step 8 — Validate, push, report
 
-Commit first: `git commit -m "feat: site-copy complete pre-push" -- <owned paths>` (a single-agent run may stage everything; a fleet never does). Then `npm run code:fix && npx canvas validate` must succeed for every component, region and page (`nebula-component-validation` when scaffolded).
+Commit first: `git commit -m "feat: site-copy complete pre-push" -- <owned paths>` (a single-agent run may stage everything; a fleet never does). Then `npm run code:fix && npx canvas validate` must succeed for every component, region and page (`nebula-component-validation` for this directory).
 
 ### Acquia Source (remote = source)
 
