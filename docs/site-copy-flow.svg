@@ -26,7 +26,7 @@
 <text x="286" y="628" font-size="13" fill="#0f172a">1a nav_capture.sh =&gt; nav.json, footer-nav.json, _nav-*.png (review it)</text>
 <text x="286" y="648" font-size="13" fill="#0f172a">1b pages.json (cap 12, --all for a full crawl)</text>
 <text x="286" y="668" font-size="13" fill="#0f172a">1c capture_all.sh 3 =&gt; spec + raw + html + render + screenshots, both breakpoints</text>
-<text x="286" y="688" font-size="13" fill="#0f172a">1.5 css_extract (fonts, breakpoints) · tokens_histogram · fingerprint</text>
+<text x="286" y="688" font-size="13" fill="#0f172a">1.5 recon_derive.sh: fonts + ceilings · tokens · fingerprint · census · ceiling (ink pinned)</text>
 <rect x="270" y="738" width="580" height="86" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
 <text x="286" y="766" text-anchor="start" font-size="16" font-weight="bold" fill="#78350f">GATE - spec_verify.py on every page</text>
 <text x="286" y="788" font-size="13" fill="#78350f">coverage &gt;= 90% of scrollHeight, full-bleed section present</text>
@@ -34,17 +34,17 @@
 <polygon points="560.0,858 710,893.0 560.0,928 410,893.0" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
 <text x="560.0" y="899.0" text-anchor="middle" font-size="15" font-weight="bold" fill="#14532d">More than 3 pages?</text>
 <rect x="270" y="962" width="580" height="146" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-<text x="286" y="990" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 2.0 - template &amp; chrome census</text>
-<text x="286" y="1012" font-size="13" fill="#0f172a">classify.py =&gt; recon/census.json</text>
+<text x="286" y="990" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 2.0 - read the census (classify.py ran in 1.5)</text>
+<text x="286" y="1012" font-size="13" fill="#0f172a">decisions apply when the run covers &gt; 3 pages</text>
 <text x="286" y="1032" font-size="13" fill="#0f172a">families clustered on MEASURED header/footer height (never class names)</text>
 <text x="286" y="1052" font-size="13" fill="#0f172a">band census by structural fingerprint; renders-nothing list; &lt;picture&gt; heroes</text>
-<text x="286" y="1072" font-size="13" fill="#0f172a">recon/bands.json + scripts/bands.py: one band key, N content sets</text>
+<text x="286" y="1072" font-size="13" fill="#0f172a">third-party embeds identified now (hold_height later)</text>
 <text x="286" y="1092" font-size="13" fill="#0f172a">component wave: build every shared band type BEFORE any page</text>
 <rect x="270" y="1142" width="580" height="106" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
 <text x="286" y="1170" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 2 - decompose</text>
 <text x="286" y="1192" font-size="13" fill="#0f172a">catalog-proposal + screenshots =&gt; components.md / catalog.json</text>
 <text x="286" y="1212" font-size="13" fill="#0f172a">Spec lines per breakpoint read from recon/spec (mandatory)</text>
-<text x="286" y="1232" font-size="13" fill="#0f172a">one component with variants, never two look-alikes; Base: when library installed</text>
+<text x="286" y="1232" font-size="13" fill="#0f172a">one component with variants; band map =&gt; recon/bands.json (band key -&gt; component + variant)</text>
 <rect x="270" y="1282" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
 <text x="286" y="1310" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 3 - name the measured tokens</text>
 <text x="286" y="1332" font-size="13" fill="#0f172a">tokens-named.json; spacing scale = bandGaps histogram</text>
@@ -69,7 +69,7 @@
 <text x="286" y="1896" font-size="13" fill="#0f172a">heroes to jpg -&gt; create_media; batch_create_nodes; one SWR component per bundle</text>
 <rect x="270" y="1946" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
 <text x="286" y="1974" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 5 - build components</text>
-<text x="286" y="1996" font-size="13" fill="#0f172a">order: navigation -&gt; footer -&gt; common -&gt; shared -&gt; unique</text>
+<text x="286" y="1996" font-size="13" fill="#0f172a">architecture contract: one folder per band type, variants via enum, props/slots, tokens only</text>
 <text x="286" y="2016" font-size="13" fill="#0f172a">examples = production content on Source: none on content-carrying props</text>
 <text x="286" y="2036" font-size="13" fill="#0f172a">prop id = camelCase(title); code:fix before canvas validate</text>
 <text x="286" y="2056" font-size="13" fill="#0f172a">numeric gate: spec_conform.py --section, 1440 and 375</text>
@@ -79,7 +79,7 @@
 <text x="286" y="2176" font-size="13" fill="#78350f">navigation is ONE component (&lt;= 2 nav-ish folders)</text>
 <rect x="270" y="2226" width="580" height="126" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
 <text x="286" y="2254" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 6 - regions and pages</text>
-<text x="286" y="2276" font-size="13" fill="#0f172a">regions/ only when the census found ONE chrome family (else per-page chrome cutover)</text>
+<text x="286" y="2276" font-size="13" fill="#0f172a">regions/ when ONE chrome family (else per-page cutover); one build_&lt;slug&gt;.py per page</text>
 <text x="286" y="2296" font-size="13" fill="#0f172a">pagelib.py node()/emit(): parent before child; bands.py band()/gap()/lift()</text>
 <text x="286" y="2316" font-size="13" fill="#0f172a">third-party embeds: hold_height(), draw nothing</text>
 <text x="286" y="2336" font-size="13" fill="#0f172a">GATE: canvas validate + path_contract.py (page path == nav href) =&gt; navmap.json</text>
@@ -88,12 +88,12 @@
 <text x="286" y="2436" font-size="13" fill="#0f172a">assets by content-type + bytes, never status code</text>
 <text x="286" y="2456" font-size="13" fill="#0f172a">harness chrome (padding on &lt;main&gt;) neutralised in capture, never in layout code</text>
 <rect x="270" y="2506" width="580" height="86" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
-<text x="286" y="2534" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 7 - ceiling (once per site)</text>
-<text x="286" y="2556" font-size="13" fill="#0f172a">ceiling.sh =&gt; parity.json._ceiling + pinned ink polarity</text>
-<text x="286" y="2576" font-size="13" fill="#0f172a">ceiling below target? tell the user before any pass</text>
+<text x="286" y="2534" text-anchor="start" font-size="16" font-weight="bold" fill="#0f172a">Step 7 - before the first pass</text>
+<text x="286" y="2556" font-size="13" fill="#0f172a">ceiling from 1.5 is above target? per-page ceilings set for known font gaps</text>
+<text x="286" y="2576" font-size="13" fill="#0f172a">previewUrl recorded in project.json (6.5)</text>
 <rect x="270" y="2626" width="580" height="166" rx="10" fill="#ede9fe" stroke="#6d28d9" stroke-width="2"/>
 <text x="286" y="2654" text-anchor="start" font-size="16" font-weight="bold" fill="#312e81">Step 7 - diff loop (per pass)</text>
-<text x="286" y="2676" font-size="13" fill="#312e81">capture_all.sh --wb / --harness (both breakpoints, parallel), then</text>
+<text x="286" y="2676" font-size="13" fill="#312e81">capture_all.sh --wb previewUrl (+ --harness); nav_capture.sh --wb; then</text>
 <text x="286" y="2696" font-size="13" fill="#312e81">measure.sh: ledger -&gt; render + content_check -&gt; crop -&gt; controls -&gt; parity.sh</text>
 <text x="286" y="2716" font-size="13" fill="#312e81">  -&gt; diff mask -&gt; bands named -&gt; side-by-sides -&gt; locked ledger append</text>
 <text x="286" y="2736" font-size="13" fill="#312e81">LOOK FIRST: full-res sbs, written read-out in recon/diffs/&lt;slug&gt;.md</text>

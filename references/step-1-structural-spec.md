@@ -25,6 +25,7 @@ here so the reasoning next to each one survives.
 | `nav_capture.sh` + `nav_extract.js` | Step 1a: main + footer navigation, hover-opened panels, sticky and mobile states → `nav.json`, `footer-nav.json`, `_nav-*.png`. |
 | `capture.sh` | **The capture contract, executable.** Both sides of every diff run this (`--wb` / `--harness` for the build side). |
 | `capture_all.sh` | Runs `capture.sh` for every page in `pages.json`, both breakpoints, N parallel sessions, then the completeness gate. |
+| `recon_derive.sh` | **Step 1.5 in one command**: fonts/breakpoints/stylesheets, self-hosted fonts + known ceilings, `tokens_histogram`, `fingerprint`, `classify`, `ceiling`. |
 | `classify.py` | **Step 2.0 census.** Chrome families clustered on measured header/footer height, band census across pages, renders-nothing list, `<picture>` hero sources → `recon/census.json`. |
 | `bands.py` | Shared band layer for multi-page runs: `band()`, `gap()` (raises on an unknown gap), `lift()` HTML→prose, `hold_height()` for embeds; reads `recon/bands.json`. |
 | `path_contract.py` | Step 6 gate: page `path` == the nav's href; writes `recon/navmap.json` for `resolveHref`. |

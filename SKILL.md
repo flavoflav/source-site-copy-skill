@@ -1,7 +1,7 @@
 ---
 name: site-copy
 description: >-
-  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types — built and verified in the local Nebula project's Workbench, then pushed to Source —  with React components that render nodes via SWR. Full migration — visual clone to ≥97% parity, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types with image fields, body HTML, and entity references, not hardcoded into static pages. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
+  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Full migration — visual clone to ≥97% parity, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types with image fields, body HTML, and entity references, not hardcoded into static pages. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
 ---
 
 # Site Copy into Acquia Source
@@ -17,6 +17,24 @@ A page **passes** when all six hold: (1) latest ledger entry ≥ PARITY_TARGET, 
 **Build from `recon/spec/`, never from a screenshot alone.** Past runs plateaued at 65–88% because every padding, container width, gap, type size and image crop was guessed from pictures; Step 7 paid for all of them at once. Step 1.5 measures those numbers off the live DOM, Steps 2–3 derive the catalog and tokens from the measurements, Step 5 proves each component numerically conformant before it replicates. Step 7 confirms; it does not construct.
 
 Every gotcha from past runs lives in **[references/lessons.md](references/lessons.md)**, tagged `[rule]` or `[observed — verify]`. Where a lesson and a measurement disagree, the measurement wins; report the contradiction.
+
+## The pipeline at a glance
+
+Each stage produces named files the next stage reads, and each has a gate that must pass before the next starts. Scripts do the mechanical work; the model decides, reviews and writes code.
+
+| Stage | Command / activity | Produces | Gate |
+|---|---|---|---|
+| 0 identity & pre-flight | glossary check, `selftest.sh`, `sitemap.py`, one round of questions, Source MCP gate | `recon/project.json`, `pages.json`, `urls-all.json` | `SELFTEST OK`; push contract confirmed |
+| 1 capture | `nav_capture.sh`, `capture_all.sh 3` | `nav.json`, `footer-nav.json`, `spec/`, `raw/`, `html/`, `render/`, `screens/` | `spec_verify.py` on every page |
+| 1.5 derive | `recon_derive.sh` | `fonts.json`, `tokens.json`, `catalog-proposal.json`, `census.json`, `parity.json._ceiling` | fonts self-hosted or recorded as ceilings; ceiling ≥ target |
+| 2 catalog | census + proposal + screenshots → decisions | `components.md`, `catalog.json`, `bands.json` | every entry has Spec lines from `recon/spec/` |
+| 3 tokens | name the histogram; prose rules; preflight resets | `tokens-named.json`, `src/global.css` | no raw values in components; `prose_verify.py` |
+| 4 media | `aria2c` → `exiftool` → `vips` → `create_media` (Source) | `public/media/`, `media.json`, `media-target-ids.json` | uploaded = validated; hero aspects asserted |
+| 4b/4c Source data | menus (entity links), content types | `source-pages.json`, `menus.json`, nodes | menus published and serving |
+| 5 components | one component per band type, navigation first | `src/components/*` | `spec_conform` clean, parity ≥ 90, ≤ 2 nav components |
+| 6 pages | `pagelib.py` + `bands.py` build scripts; regions or per-page chrome | `regions/*.json`, `pages/*.json`, `navmap.json` | `canvas validate`, `path_contract.py` |
+| 7 diff loop | `capture_all.sh --wb`, `measure.sh`, look, diagnose, fix, hash-gated re-diff | `parity.json`, `recon/diffs/*` | six pass gates; stopping rules |
+| 8 push & report | components via CLI, pages via MCP, MID pass | Source pages live, `SITE_COPY_REPORT.md` | report generated from the ledger |
 
 ---
 
@@ -114,43 +132,28 @@ Three `agent-browser` sessions, every page at **1440 desktop and 375 mobile**, e
 
 Tuning capture on a big site (2 vs 3 sessions, `networkidle` vs `load`) is measured with `hyperfine`, not eyeballed. Add `--review` to a `capture.sh` call to also take a DPR-2 capture into `recon/screens/review/` for the eye; it is never fed to the scorer.
 
-### 1.5 — Fonts, tokens, structure (read the reference first)
+### 1.5 — Derive everything from the capture (one command)
 
-Read [references/step-1-structural-spec.md](references/step-1-structural-spec.md). Then, once:
+Read [references/step-1-structural-spec.md](references/step-1-structural-spec.md) once, then:
 
 ```bash
-agent-browser --session cap1 open <home-url> && agent-browser --session cap1 wait --load networkidle
-agent-browser --session cap1 eval --stdin < scripts/css_extract.js > recon/css-raw.json
-jq -r . recon/css-raw.json > /tmp/css.json 2>/dev/null || cp recon/css-raw.json /tmp/css.json
-jq '{fonts, faces}' /tmp/css.json > recon/fonts.json; jq '.media' /tmp/css.json > recon/breakpoints.json
-mkdir -p recon/css && jq -r '.cssText' /tmp/css.json > recon/css/inline-and-same-origin.css
-{ jq -r '.crossOrigin[]' /tmp/css.json; jq -r '.faces[].urls[]' /tmp/css.json; } | sort -u > recon/css-urls.txt
-aria2c -j 8 -d recon/css -i recon/css-urls.txt --max-tries=3 --auto-file-renaming=false
-mkdir -p public/fonts && find recon/css -type f \( -name '*.woff2' -o -name '*.woff' -o -name '*.ttf' -o -name '*.otf' \) -exec mv {} public/fonts/ \;
-python3 scripts/tokens_histogram.py     # recon/tokens.json, with usage counts
-python3 scripts/fingerprint.py          # recon/catalog-proposal.json, ranked table
+scripts/recon_derive.sh <home-url>
 ```
 
-A loaded family with no downloadable file (Typekit, licensed CDN, `local()` only) is a **known ceiling**: write it to `recon/parity.json` as `"knownCeiling"` and tell the user now, not on diff pass four. Read the two console summaries. Verify: every page has both spec files, `vipsheader -f width` on a desktop screenshot prints `1440`, every family in `fonts.json` is in `public/fonts/` or a recorded ceiling. Commit: `wip: site-copy capture`.
+It extracts fonts, `@font-face` sources, breakpoints and stylesheets; fetches and self-hosts every font file it can into `public/fonts/` and **records the ones it cannot as known ceilings** in `recon/parity.json` (Typekit, licensed CDN, `local()` only) — tell the user now, not on diff pass four; runs `tokens_histogram.py` (measured tokens with counts), `fingerprint.py` (structural component proposal), `classify.py` (the census, Step 2.0), and `ceiling.sh` on the first page (live captured twice under the identical contract and scored against itself, with the ink polarity pinned for the whole run). Read the console summaries. **A ceiling below PARITY_TARGET means the target is unreachable on this site; say so to the user before anything is built**, and either the bar moves or the capture gets fixed. Verify: every page has both spec files, `vipsheader -f width` on a desktop screenshot prints `1440`. Commit: `wip: site-copy capture`.
 
 ---
 
-## Step 2.0 — Template and chrome census (mandatory when the run covers more than 3 pages)
+## Step 2.0 — Read the census
 
-Per-page decomposition alone misses what repeats *across* pages and what differs in the chrome. On one run this single step took the second batch from 17 to 8.4 passes per page.
-
-```bash
-python3 scripts/classify.py            # optional --label <class-prefix> adds the CMS's block-type name as a label; grouping is structural
-```
-
-It reads every spec and HTML capture and writes `recon/census.json` with four load-bearing answers:
+`recon_derive.sh` already ran `scripts/classify.py` (re-run it with `--label <class-prefix>` when the CMS stamps a block-type class you want as a human-readable label; grouping stays structural). Per-page decomposition alone misses what repeats *across* pages and what differs in the chrome; on one run this step took the second batch from 17 to 8.4 passes per page. `recon/census.json` carries four load-bearing answers — the first two drive decisions whenever the run covers more than 3 pages:
 
 1. **Page families, clustered on measured header and footer heights**, never on class names. One site served two headers and two footers under one shared footer class name; trusting the class shipped the wrong footer and added +576px desktop, +47% of page height, to every page of the second family. If the census finds more than one family, **regions are global** in Canvas (one `RegionsProvider` for the whole app, no per-page override) and chrome moves into the page specs — Step 6 names the cutover.
 2. **Band census** — every content block across all pages, typed by structural fingerprint (class-agnostic, so a Tailwind build and a Drupal theme census the same way), with counts and page lists. This is the shared component catalogue: **build one component per band type before any page is built** (the component wave), so page agents assemble from proven parts instead of re-deriving them.
 3. **Renders-nothing list** — band types that are 0px tall on live must not become a node.
 4. **Heroes from `<picture><source srcset>`** per breakpoint, plus a `HERO TRAP` warning when the runtime `img.src` differs from the desktop source (Step 4).
 
-Then write **`recon/bands.json`**: one entry per band type — `component`, canonical `props` skeleton, `slots`, and a `provenBy` pointer to the build script that already ships it working — plus `gapRecipes` and `spacerSteps` derived from the census's measured gap histogram. `scripts/bands.py` consumes it (`band()`, `gap()` that raises on an unknown gap instead of guessing, `lift()` for HTML→prose with one attribute policy, `hold_height()` for third-party embeds). **Two pages with the same live band type produce the same node shape: one band key, N content sets, never N designs.** Identify third-party embeds (calendars, social timelines, maps) now and list them in `bands.json` as `hold_height` entries with their measured heights per breakpoint.
+Identify third-party embeds (calendars, social timelines, maps, video walls) now; they become `hold_height` entries in the band map below.
 
 ## Step 2 — Decompose into a component catalog
 
@@ -187,6 +190,10 @@ Write the same catalog to `recon/catalog.json`: `{"heroBanner": {"class": "commo
 On sites with **stable semantic classes** (a Drupal theme, hand-written CSS) `python3 scripts/decompose_signatures.py` gives a second opinion from `recon/html/*.html`; skip it on Tailwind, CSS Modules or styled-components sites where every element has a unique class set. `fingerprint.py` under-resolves on deeply nested CMS markup (5–6 groups for a 16-component site on one run), so on that markup the screenshots do more of the reconciling.
 
 Sanity: > 15 components for a normal marketing site is over-split; two names that could describe one thing merge; two proposal groups differing by one optional child merge; an entry without Spec lines read from `recon/spec/` is not finished.
+
+### The band map — `recon/bands.json` (the catalog, keyed the way pages are built)
+
+Now that components have names, map every census band type to one of them: `{"<bandKey>": {"component", "variant", "props": <canonical skeleton>, "slots", "provenBy": null}}` plus `gapRecipes` and `spacerSteps` derived from the census gap histogram, and a `hold_height` entry per third-party embed with its measured heights per breakpoint. `provenBy` is filled in Step 6 with the first build script that ships the band working. `scripts/bands.py` consumes the map (`band()`, `gap()` that raises on an unknown gap instead of guessing, `lift()` for HTML→prose with one attribute policy, `hold_height()`). **Two pages with the same live band type produce the same node shape: one band key, N content sets, never N designs.** This file is what lets several page agents build from one catalogue instead of re-deriving it.
 
 ---
 
@@ -244,7 +251,7 @@ Live renders on UA defaults; the build renders on Tailwind preflight. **Deleting
 
 The Canvas CLI's media upload endpoint (`/canvas/api/v0/media/image/upload`) 503s in bursts on Source for every source format. Never `canvas reconcile-media` or `--include-pages` against Source.
 
-1. **Scan.** Consolidate `recon/raw/*.json` (`imgs`, `bgImgs`, `heroPoster`) into `recon/media.json`: `[{"src","alt","w","h","pages":[…],"role":"hero|content|icon|logo|bg|misc"}]`, deduped by basename. **For any `<img>` inside a `<picture>`, the runtime `img.src` is the wrong source**: at a mobile-ish viewport or before layout settles it resolves to the mobile crop (100% wrong-hero rate on one run, 768×1280 portrait for a 1366×348 banner). Take hero candidates from `recon/census.json` `pages[].heroes` (the `<source srcset>` per breakpoint), keep **both** derivatives as separate props (`imageDesktop`, `imageMobile`), and **pin derivative names** so scan order cannot hand the bare stem to the wrong raster (`<stem>--desktop.jpg`, `<stem>--mobile.jpg`).
+1. **Scan.** Consolidate `recon/raw/*.json` (`imgs`, `bgImgs`, `heroPoster`) into `recon/media.json`: `[{"src","alt","w","h","pages":[…],"role":"hero|content|icon|logo|bg|misc"}]`, deduped by basename. **For any `<img>` inside a `<picture>`, the runtime `img.src` is the wrong source**: at a mobile-ish viewport or before layout settles it resolves to the mobile crop (100% wrong-hero rate on one run, 768×1280 portrait for a 1366×348 banner). Take hero candidates from `recon/census.json` `pages[].heroes` (the `<source srcset>` per breakpoint, written by `recon_derive.sh`), keep **both** derivatives as separate props (`imageDesktop`, `imageMobile`), and **pin derivative names** so scan order cannot hand the bare stem to the wrong raster (`<stem>--desktop.jpg`, `<stem>--mobile.jpg`).
 2. **Download** in one parallel run: build `recon/media-urls.txt` (URL line + `  out=<role>/<basename>` line) from `media.json`, then `aria2c -j 16 -d public/media -i recon/media-urls.txt --max-tries=3 --retry-wait=2`.
 3. **Validate**: `exiftool -FileType -ImageWidth -ImageHeight -T -r public/media/ > recon/media-validation.tsv`. `HTML`/`TXT`/`-` = failed download → `validated: false`, listed in `recon/missing-images.md`. Format ≠ extension → convert. **Before any hero prop is written, assert its aspect**: a portrait file (`ImageHeight > ImageWidth`) on a desktop banner is the wrong derivative; fail, do not build.
 4. **Convert** with `vips`: `vips copy logo.svg logo.png` (Source rejects SVG), `vips copy hero.webp hero.jpg[Q=85]` (many media:image bundles accept only jpg/png/gif). Re-run exiftool after converting.
@@ -294,7 +301,14 @@ Workflow and decisions: [references/step-4c-content-types.md](references/step-4c
 
 Order: **navigation → footer → other common → shared → unique.** Library-based entries are restyled in place from their `Base:` line (classes, variants, spacing, type; prop and slot contracts untouched); `new` entries are authored per `canvas-component-definition` and `canvas-component-metadata` (and `nebula-component-creation`, this directory's convention).
 
-Every component: built **from its Spec lines**, not the screenshot (look at the screenshot to understand the design, read the spec to build it); all content via props; all design via tokens; flowing text through `prose`; variants as props, never new components.
+### Architecture contract (what "clean" means here)
+
+- **One folder per component**: `src/components/<machineName>/component.yml` + `index.jsx`, nothing else shared by import except `src/lib/` helpers. One component per census band type; a look-alike is a **variant** (`variant` enum prop mapped through CVA), never a second component.
+- **Content via props, structure via slots.** Repeatable children (cards, columns, list items) are a parent slot plus a child component, so editors add and reorder them in Canvas. Single images are Canvas image-schema objects. No hardcoded copy, no `examples` on content-carrying props.
+- **Design via tokens only.** Every colour, size, spacing and radius resolves to a `global.css` token from Step 3; a one-off value carries a comment naming the live element it came from.
+- **Fetching is confined** to the navigation and footer (menus by `menuMachineName`) and to content-type components (Step 4c). Every other component is pure render.
+- **Built from its Spec lines**, not the screenshot (look at the screenshot to understand the design, read the spec to build it). Responsive behaviour comes from the mobile spec and the measured breakpoints, not guesses.
+- **Every gate below runs per component before it is used on a page.** A component bug caught here is one file; caught in Step 7 it is every consuming page.
 
 ### `examples` are production content on Source
 
@@ -321,7 +335,7 @@ Renames that leak across components are fixed structurally with `ast-grep --upda
 
 ### Numeric conformance gate (per component, before pixels)
 
-Render the component in the Workbench preview with the **same props as a live instance** (real copy, real images), capture it with `scripts/capture.sh wb-c <component> <preview-url> desktop --wb` (or `--harness`), then:
+Render the component in Workbench's component preview with the **same props as a live instance** (real copy, real images — per `canvas-workbench`, the component's mock carries them), capture it with `scripts/capture.sh wb-c <component> <preview-url> desktop --wb` (or `--harness`), then:
 
 ```bash
 python3 scripts/spec_conform.py recon/spec/home.desktop.json recon/spec/<component>.wb.desktop.json --section <i> --tol 2
@@ -400,7 +414,7 @@ After every 3–4 components: `npm run code:fix && npx canvas validate`, fix imm
 Generate specs with `scripts/pagelib.py`, never by hand: `node(component, props, slots)` + `emit()` produce an `elements` map in the **required order — a parent must precede every child it references from a slot**, or validation fails with `references unknown or out-of-order parent`. `img(src, alt, w, h)` yields the local object form from `recon/media.json`; `write_page()` / `write_region()` serialise.
 
 1. **Regions first — only when the census found one chrome family.** `regions/header.json` holds the `navigation` component (`menuMachineName: "main-nav"`); `regions/footer.json` holds `footer` (`menuMachineName: "footer-nav"`, chrome props). `layout.jsx` renders them on every page; page JSON then contains **only** main content. Per `canvas-regions`. **Regions are global**: one `RegionsProvider` per app, no per-page override. **Cutover procedure when the census finds >1 family** (do it before the first page, never mid-run): empty `regions/*.json`, remove the `<Region>` calls from `layout.jsx`, add the family's header and footer as the first and last nodes in every page spec through `bands.py` (`band('header-A')`, `band('footer-B')`), and record `chrome: "per-page"` in `recon/project.json`. Doing this late means editing every build script at once.
-2. **Pages** per `canvas-page-definition` (`nebula-workbench-pages` for this directory), assembled from `recon/bands.json` through `scripts/bands.py`: components in live-site order, real content via props, `itemsJson` only when the megamenu needs structure the Drupal menu cannot represent. Homepage first, then the two most representative pages, then the rest. **Path contract**: the page's `path` is the href the navigation uses for it, verified mechanically.
+2. **Pages** per `canvas-page-definition` (`nebula-workbench-pages` for this directory): **one build script per page**, `scripts/build_<slug>.py`, that imports `bands.py` and emits `pages/<slug>.json` — regenerate, never hand-edit. Bands in live-site order from `recon/bands.json` (fill `provenBy` on first use), real content via props, `itemsJson` only when the megamenu needs structure the Drupal menu cannot represent. Homepage first, then the two most representative pages, then the rest. **Path contract**: the page's `path` is the href the navigation uses for it, verified mechanically.
 3. **Third-party embeds** (calendars, social timelines, maps, video walls): never fabricate a substitute — one probed worse than white. `hold_height(desktop, mobile)` emits a `placeholder` component that holds the measured height and draws nothing, keeping every band below it on its live y; record it as a known residual in `recon/diffs/<slug>.md`. Build the `placeholder` component once (an empty div with responsive heights) when the census lists any embed.
 4. After every 3 pages: `npx canvas validate && python3 scripts/path_contract.py`, commit by pathspec. `path_contract.py` fails on any page whose declared `path` differs from the nav's href (one run declared `/about-us` against a nav that pointed at `/about`, found after the build) and writes `recon/navmap.json` for the nav's `resolveHref`.
 
@@ -413,7 +427,8 @@ Literal after-the-fact fixes across generated specs use `sd` across `pages/*.jso
 The preview harness is not the site; both of these look like *your* build being wrong.
 
 1. **Assets, by content-type and byte count, never status code.** An SPA harness answers 200 for every path: `curl -s -o /dev/null -w '%{content_type} %{size_download}\n' <preview-origin>/media/<real-image>` must print `image/jpeg <bytes>`, not `text/html 757`. Fix the static mount before diffing anything.
-2. **Harness box model.** Workbench injects `style="padding: 1rem"` on `<main>` (sections measure 1408 instead of 1440). `scripts/flatten_iframe.js` neutralises it at capture time. **An artefact the harness adds is removed in the capture, never compensated for in layout or component code** — that hack would ship to production.
+2. **Preview URL pattern.** Read `document.querySelector('iframe').src` in the Workbench tab for one page. If it is a real URL, record its template in `recon/project.json` as `previewUrl` (e.g. `http://localhost:5176/preview/{slug}`) — that is the build side, opened directly. If it is `about:srcdoc`, record the Workbench page URL template and use `--harness`.
+3. **Harness box model.** Workbench injects `style="padding: 1rem"` on `<main>` (sections measure 1408 instead of 1440). `scripts/flatten_iframe.js` neutralises it at capture time. **An artefact the harness adds is removed in the capture, never compensated for in layout or component code** — that hack would ship to production.
 
 ---
 
@@ -421,24 +436,20 @@ The preview harness is not the site; both of these look like *your* build being 
 
 Machine-first, not machine-only: scripts normalise, score, localise and rank; the model diagnoses root causes, writes fixes, and **looks at the side-by-side every pass**. Read [references/step-7-measurement.md](references/step-7-measurement.md) before the first pass.
 
-### Pre-flight: the ceiling (once per site)
+### Before the first pass
 
-```bash
-scripts/ceiling.sh home <live-url> 1440
-```
-
-Live captured twice under the identical contract and scored against itself, recorded as `_ceiling` in `recon/parity.json`. A ceiling of 99.96 on a verified run proved an 86 was a real gap; a ceiling **below PARITY_TARGET** means the target is unreachable on this site — tell the user before spending a single pass.
+The ceiling is already in `recon/parity.json._ceiling` from Step 1.5 (re-run `scripts/ceiling.sh <slug> <live-url> 1440` if the capture contract changed since). Confirm it is above PARITY_TARGET; if the fonts list in `parity.json.knownCeilings` is not empty, set per-page ceilings now for the pages those fonts dominate (stopping rules below) instead of discovering them on pass 30.
 
 ### Capture both sides, in parallel, then measure in batch
 
 ```bash
-scripts/capture_all.sh 3 --wb 'http://localhost:5176/<preview-path>/{slug}'     # directly openable preview document
-scripts/capture_all.sh 3 --wb 'http://localhost:5176/?page={slug}' --harness     # page inside the Workbench iframe
+scripts/capture_all.sh 3 --wb "$(jq -r .previewUrl recon/project.json)"            # directly openable preview document
+scripts/capture_all.sh 3 --wb "$(jq -r .previewUrl recon/project.json)" --harness  # when the iframe is srcdoc
 for s in $(jq -r '.[].slug' recon/pages.json); do scripts/measure.sh "$s" 1440 <pass>; done
 for s in home <rep1> <rep2>; do scripts/measure.sh "$s" 375 <pass>; done
 ```
 
-Prefer the directly openable preview document (read `document.querySelector('iframe').src` in the Workbench tab; if it is a real URL, that is the build side). Fall back to `--harness` when the iframe is `srcdoc`. Land **all** screenshots for the pass first, then run `measure.sh` as one local loop; never interleave screenshot → diff → screenshot. Nav interaction states (each panel open, mobile drawer, scrolled) are captured with `scripts/nav_capture.sh <preview-home-url> wbnav` into a separate directory and diffed **by eye** into `recon/diffs/_nav.md`; they are functional deltas.
+Land **all** screenshots for the pass first, then run `measure.sh` as one local loop; never interleave screenshot → diff → screenshot. Nav interaction states (each panel open, mobile drawer, scrolled) are captured with `scripts/nav_capture.sh <preview-home-url> wbnav --wb` (writes `recon/screens/wb/_nav-*.png` and `recon/nav.wb.json`, never the live files) and diffed **by eye** against the live `_nav-*.png` into `recon/diffs/_nav.md`; they are functional deltas.
 
 `measure.sh` per page: width assertion → layout ledger (`spec_conform.py --sections-only`, first finding names the cascade) → render assertions (band count, backgrounds, visible images, duplicates, fonts, h1) → **content-rendered check** (`content_check.py`: every text prop in the page spec must appear in the build's rendered text; a variant that never reads its `body` prop rendered a 1584px band with 1384px of content missing and "nothing to score") → crop to the shorter → controls through `parity.sh` with the **ink polarity pinned by `ceiling.sh`** (auto-detect flips between passes when the page mean sits near 128; pinned once, scores stay comparable) → score → odiff **mask only** → `diff_bands.py` + `name_bands.py` → two side-by-sides (a 700px overview and a **full-resolution** one under `recon/screens/review/`) → locked ledger append → **stopping rules**. A pass whose controls fail records nothing.
 
@@ -503,12 +514,12 @@ The CLI contract is narrow on purpose.
 
 1. Push components; retry dependency-order failures per `canvas-component-push`. Push only the library components the pages consume plus your new ones; report the split.
 2. Menus exist and are published from Step 4b; every image has a MID in `recon/media-target-ids.json` from Step 4.
-3. **Pages via Source MCP**, per `acquia-source-canvas-pages` where installed: `create_canvas_page(title, path, description)` → `page_id`; **one `batch_add_components_to_page` per page** with the full element array in order (12× fewer round-trips against a 15-minute token). `component_id` is the `js.`-prefixed machine name; props go in the same call; image props take the **scalar MID**; JSON-string props with inline image URLs are rewritten to `/media/<mid>`; slots use `temp_id` on the parent and `parent_instance_id` + `slot` on children, parent first. Batches are all-or-nothing: fix every flagged prop and retry the batch. Then `publish_canvas_page(page_id)`. Save `recon/source-pages.json` after each page.
+3. **Pages via Source MCP**, per `acquia-source-canvas-pages` where installed. The page shells already exist from Step 4b (`recon/source-pages.json` holds their ids; the menus link to them); create a shell only for a page that has none. Per page: **one `batch_add_components_to_page` per page** with the full element array in order (12× fewer round-trips against a 15-minute token). `component_id` is the `js.`-prefixed machine name; props go in the same call; image props take the **scalar MID**; JSON-string props with inline image URLs are rewritten to `/media/<mid>`; slots use `temp_id` on the parent and `parent_instance_id` + `slot` on children, parent first. Batches are all-or-nothing: fix every flagged prop and retry the batch. Then `publish_canvas_page(page_id)`. Save `recon/source-pages.json` after each page.
 4. **Regions**: `set_page_region_layout` writes a draft; publishing needs `publish_auto_saves` with a `data_hash` from `canvas://auto-saves`. If the server has no resource support, publish the region from the Drupal admin UI and say so in the report.
 5. **After any later `canvas push` that touches pages, image props reset to the local object form and render `null` on Source.** Re-run the MID pass with `update_component_props` for every image prop (25 props on one run). Script it from `recon/media-target-ids.json`.
 6. `pages/*.json` and `regions/*.json` remain the Workbench preview and the local source of truth; they are never pushed to Source.
 
-**Non-Source Canvas** with page sync: `npx canvas push --yes`; on external-media errors `canvas reconcile-media`, then `push --include-pages`, then `pull --include-pages` — after committing.
+A self-hosted Drupal Canvas that is not Acquia Source is outside this skill's push contract; if the user names one, stop and agree the sync commands with them before running any.
 
 If the user did not explicitly ask for a push, stop and ask before any sync command.
 
