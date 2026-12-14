@@ -484,6 +484,8 @@ Land **all** screenshots for the pass first, then run `measure.sh` as one local 
 
 ### Running with a fleet
 
+**Read [references/fleet.md](references/fleet.md) before spawning any agent** — it has the lead's sequence, how to derive roles from the catalog, the `recon/BRIEF.md` template, the agent prompt preamble and the hand-back protocol. The short form:
+
 When more than one agent works the tree, ownership is explicit or work is lost. Copy this table into `recon/BRIEF.md` and fill it in:
 
 | owner | may write |
@@ -493,7 +495,7 @@ When more than one agent works the tree, ownership is explicit or work is lost. 
 | page agent `<slug>` | `pages/<slug>.json`, `recon/diffs/<slug>*`, `scripts/build_<slug>.py` |
 | lead | `src/global.css`, `src/layout.jsx`, `recon/bands.json`, `recon/catalog.json`, `recon/BRIEF.md`, `SITE_COPY_REPORT.md` |
 
-Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it writes the finding to `recon/diffs/<slug>.md` **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after) and reports up. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once.
+Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it writes the finding to `recon/diffs/<slug>.md` **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after) and reports up. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once. **When the lead lands a global fix, it commits and then messages every running agent that scores taken before it are void and must be re-measured.** Capture the build desktop then mobile in one session (as the live reference was), give every agent its own scratch folder and session prefix, and spawn all agents in one message after Steps 0.5–4 are done single-agent.
 
 ### Anti-patterns that sink the loop
 
@@ -504,6 +506,19 @@ Scoring with anything but `parity.sh` · reporting a score without its controls 
 ## Step 8 — Validate, push, report
 
 Commit first: `git commit -m "feat: site-copy complete pre-push" -- <owned paths>` (a single-agent run may stage everything; a fleet never does). Then `npm run code:fix && npx canvas validate` must succeed for every component, region and page (`nebula-component-validation` for this directory).
+
+### Prepare to push to Source
+
+Workbench-only image paths do not exist on Drupal. **Before pushing components, swap every local `/media/...` address in `src/components/` back to a hosted address.** Check both places:
+
+- `component.yml` prop `examples` (the component preview images).
+- `index.jsx` defaults and fallbacks, such as header logos.
+
+Use the image's original source URL, or a `https://placehold.co/<width>x<height>/png` placeholder for a preview example. For an image the component renders by default, use the address of the copy uploaded to Source. This check must print nothing before you push:
+
+```bash
+grep -rnE "(^|[\"' (:])/media/" src/components/
+```
 
 ### Acquia Source (remote = source)
 

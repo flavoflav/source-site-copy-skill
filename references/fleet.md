@@ -1,0 +1,142 @@
+# Running site-copy with a fleet
+
+A fleet is the lead (the main session) plus several background agents that build components and pages in parallel in
+one tree. It cuts wall-clock time roughly in half on a 5-page site, and it loses work the moment two agents touch the
+same file, so the whole design is **explicit ownership, a written contract, and a hand-back protocol**.
+
+Use a fleet when the Step 2 catalog has more than ~8 components or more than ~3 pages to diff. Below that, one agent
+is faster than the coordination.
+
+## The lead's sequence
+
+1. **Finish Steps 0.5–4 yourself, single-agent.** Capture, derive, tokens, fonts, media and menus are shared inputs;
+   every agent reads them, none may write them. The fleet starts after `recon/` and `src/global.css` exist and the
+   ceiling (Step 7 pre-flight) is recorded.
+2. **Start Workbench once** on a free port. Agents never start their own and never touch another project's server.
+3. **Write `recon/BRIEF.md`** from the template below. It is the contract; the prompts only point at it.
+4. **Spawn every agent in ONE message** (`Agent`, `run_in_background: true`), each prompt = the preamble below + its
+   role section, with `<project>`, `<port>` and `<scratch>` filled in.
+5. **On each hand-back:** apply lead-owned findings (see the protocol), commit, then `SendMessage` every
+   still-running agent.
+6. **Last:** the full re-diff of every page at both widths with `scripts/measure.sh`, then `SITE_COPY_REPORT.md`. The
+   final re-diff is the lead's; an agent's own numbers are not the report.
+
+## Deriving the roles from the catalog
+
+Roles come from `recon/components.md` and `recon/bands.json`, not from a fixed list.
+
+| role | owns | notes |
+|---|---|---|
+| **frame** | page-stack/container, main wrapper, footer, the page template or regions | **Goes first**: every page depends on the container. Commit it the moment it lints. |
+| **header** | the one navigation component and every nav state | Usually the critical path (hover, dropdowns, mobile sheet, scroll state). Split it from the frame agent so it starts immediately. |
+| **component family `<name>`** | a coherent group (hero + tiles, media cards + grid, list + row) | Group by shared props and by which page uses them, not by count. |
+| **page `<slug>`** | `pages/<slug>.json`, `recon/diffs/<slug>*`, its build script | Often folded into the family agent that owns most of that page's components. |
+| **lead** | `src/global.css`, fonts, `src/lib/**`, the brief, the catalog, the report | Nobody else writes these. |
+
+Rules for cutting the roles:
+
+- **Shared primitives are built first by exactly one owner** and committed before dependants lean on them (the
+  container, a toggle/pill bar, a card used by two pages). Put the dependency in the brief.
+- **Balance by expected time, not component count.** A navigation with six interaction states outweighs ten static
+  sections. If one role is more than ~1.5× the others, split it.
+- **One component, one owner.** A component used by two pages belongs to one agent; the other page agent consumes it
+  and reports needs.
+
+## `recon/BRIEF.md` template
+
+```markdown
+# Site-copy brief — <site>
+
+Scope and target: pages <list>; parity ≥ <PARITY_TARGET> (`scripts/parity.sh`) at 1440 and 375; ceiling <n>.
+
+## Environment
+- Workbench: http://localhost:<port> — already running; never start another. Page preview `/page/<slug>`
+  (harness iframe → capture with `--harness`). Component ids: from the preview manifest.
+- How chrome renders in THIS toolchain (page template vs regions vs layout file) — whichever the project detected.
+- Tailwind rescans only on change: a new component file gets no classes until a source file changes
+  (`touch src/global.css`) before capturing. Never build class names from template strings.
+- agent-browser: unique session names (`<prefix>-<role>-*`); `close` before first use (a daemon keeps the cwd it was
+  started in). Long evals time the daemon out: run async, poll a global.
+- Scratch: your own subfolder `<scratch>/<role>/`; shared names get overwritten by other agents.
+- Extracted hidden data (tabs, schedules, lists) and where it lives in `recon/`.
+
+## Measured facts
+Chrome heights, page frame (container, padding, gaps), tokens and type roles (consume sizes as
+`text-[length:var(--text-x)] leading-[var(--text-x--line-height)]`), fonts, base rules on top of the reset, and the
+image paint traps (which `<picture>` source live actually paints).
+
+## Components and ownership
+| owner | components | pages / other |
+|---|---|---|
+| frame | … | … |
+| header | … | … |
+| <family> | … | `pages/<slug>.json`, build script |
+| lead | `src/global.css`, fonts, `src/lib/**`, brief, catalog, report | |
+
+Dependencies: <which component needs which, and who commits it first>.
+
+## Rules and gates
+- Read first: this brief, your `recon/components.md` entries (Spec lines included), the live markup
+  `recon/html/<slug>.html`, and the spec tree for your sections.
+- Content via props, repeatables via slot + child, design via tokens. Shared helpers live in `src/lib/` (ask the lead).
+- Pages come from `scripts/build_<slug>.py`; regenerate, never hand-edit `pages/*.json`.
+- Component gate: `spec_conform.py` on your section at both widths → 0 findings, then band parity ≥ 90 with controls.
+- Capture order = the live reference's order: desktop THEN mobile in ONE session per page. A mobile-only session
+  paints smaller srcset images than the reference and costs points that are not real.
+- Page gate: capture `--harness`, `scripts/measure.sh`, open the full-resolution side-by-side, write
+  `recon/diffs/<slug>.md`, loop to target with controls or STOP/PLATEAU.
+- Someone else's bug → your diffs file with a probe; do not edit it.
+- Commit by pathspec only; never `git add -A`; never `checkout`/`reset` a file you do not own. `npm run code:fix`
+  reformats everyone's files — run prettier/eslint on your own paths.
+- Final report: what you built, gate numbers, page ledger (score / blank / self / height Δ at both widths),
+  residuals with before → after probes, lessons.
+```
+
+## Agent prompt preamble (all roles)
+
+> You are the **<role> agent** in a site-copy fleet rebuilding <site-url> as Drupal Canvas code components in a local
+> project. Working directory: `<project>`. Workbench is already running at http://localhost:`<port>` — do not start
+> another, and never touch other projects' servers or directories.
+> First read in full: `recon/BRIEF.md` (your contract), your entries in `recon/components.md`, the live markup
+> `recon/html/<slug>.html`, the spec tree for your sections (desktop and mobile), `recon/media.json` and the
+> screenshots. Read the Canvas component/page skills and the lessons skill before writing code; the generic
+> pipeline is the `site-copy` skill, Steps 5–7 and `references/lessons.md`.
+> Build against the measured spec, not by copying a reference build and not from the screenshot.
+> agent-browser session names prefixed `<prefix>-<role>`; scratch files in `<scratch>/<role>/`. Commit by pathspec only.
+> Type roles: write `text-[length:var(--text-x)] leading-[var(--text-x--line-height)]` plus weight/tracking —
+> `cn()` (tailwind-merge) silently drops a custom `text-<word>` size next to a `text-<colour>`.
+> Capture the build desktop THEN mobile in the same session.
+> Setting state synchronously in `useEffect` fails lint: compute the first paint in the `useState` initializer.
+> Time-derived text (countdowns, "ago") must carry `suppressHydrationWarning` and resync after mount, because the
+> components may later render under SSR. Read the current path with `useSyncExternalStore(..., () => '')`, never
+> `useState(currentPath)` or `typeof window` branches.
+> The Bash tool may be zsh (no word-splitting of `$var`); pipe agent-browser evals via `--stdin`.
+> Final report: what you built, gate numbers, page ledger with controls, residuals with before → after probes, lessons.
+
+Then append the role section: the components it owns, in build order (shared primitive first), the gates it must pass,
+and any interaction states to capture. For the header role, list every nav state and require a live reference
+screenshot for each (recapture overlay-free; consent banners and splash screens blank the first capture).
+
+## The hand-back protocol
+
+This is what keeps a fleet from compounding errors.
+
+1. **Agents report global bugs; they never fix them.** A page agent that finds a component or global-CSS bug writes
+   it to `recon/diffs/<slug>.md` **with a probe**: inject the candidate CSS at capture time, re-score, report
+   before → after. The probe is what makes the report actionable; two agents independently probing the same wrong
+   rule and handing back numbers is how a 17-point global fix lands once instead of per page.
+2. **The lead applies the fix with the probe numbers, commits it, then messages every running agent**: "global fix
+   landed in `<commit>`; every score you took before it is void; re-measure." A score taken against a stale global
+   is a false pass or a false fail.
+3. **Fix globally before locally.** A delta in the same component on 3+ pages, or in every section of one page, is a
+   token or `global.css` bug.
+4. **Shared scratch collisions produce false passes.** Per-agent scratch folders and session names; a reused screenshot
+   name once scored a false 100.0.
+5. **Trust the lead's re-diff, not the agent's report.** The agent's last pass ran before other agents' fixes landed.
+
+## Timing, for planning
+
+In a rehearsed 5-page, 14-component fleet the header agent was the critical path at about 12 minutes; the other four
+finished in 7–8. Splitting header from frame cut the critical path from ~21 minutes to ~12. Expect kickoff (capture,
+derive, tokens, fonts, media) to take longer than any single agent. Budget the lead's time for hand-backs and the
+final re-diff; they are not free.
