@@ -38,6 +38,12 @@ Each stage produces named files the next stage reads, and each has a gate that m
 
 ---
 
+## Operator UI
+
+Read [references/operator-ui.md](references/operator-ui.md) before the Step 0.5 questions. It says how to present them, and how to build the parity dashboard (`scripts/build_dashboard.py`) after each Step 7 pass. The UI changes no gate and no approval rule, and it falls back to plain text in a terminal.
+
+---
+
 ## Three names, three things (read before pre-flight)
 
 These are used precisely everywhere below. Past runs stalled on "Canvas vs Nebula" questions because they were treated as alternatives; they are not.
