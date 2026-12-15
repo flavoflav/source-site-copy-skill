@@ -459,6 +459,12 @@ Land **all** screenshots for the pass first, then run `measure.sh` as one local 
 
 `measure.sh` per page: width assertion → layout ledger (`spec_conform.py --sections-only`, first finding names the cascade) → render assertions (band count, backgrounds, visible images, duplicates, fonts, h1) → **content-rendered check** (`content_check.py`: every text prop in the page spec must appear in the build's rendered text; a variant that never reads its `body` prop rendered a 1584px band with 1384px of content missing and "nothing to score") → crop to the shorter → controls through `parity.sh` with the **ink polarity pinned by `ceiling.sh`** (auto-detect flips between passes when the page mean sits near 128; pinned once, scores stay comparable) → score → odiff **mask only** → `diff_bands.py` + `name_bands.py` → two side-by-sides (a 700px overview and a **full-resolution** one under `recon/screens/review/`) → locked ledger append → **stopping rules**. A pass whose controls fail records nothing.
 
+**Then build the dashboard, every pass** (in a fleet, the lead only) and give the user the file path. A pass is not finished until this has run:
+
+```bash
+python3 scripts/build_dashboard.py . --target 97   # PARITY_TARGET → recon/ui/dashboard.html
+```
+
 ### Diagnose in this order, nothing else
 
 0. **Look first.** Open `recon/screens/review/<slug>-<bp>-sbs-full.png` and write two or three sentences in `recon/diffs/<slug>.md` saying what you see, band by band: a missing block, a wrong ground, wrong order, a component that rendered none of its text. The image answers *what* is wrong in one glance; the numbers below answer *by how much*. A score alone never closes a page; this read-out is part of the pass gate.
@@ -545,6 +551,8 @@ A self-hosted Drupal Canvas that is not Acquia Source is outside this skill's pu
 If the user did not explicitly ask for a push, stop and ask before any sync command.
 
 ### Report
+
+Run `scripts/build_dashboard.py` once more, so the dashboard matches the final ledger, and put the path to `recon/ui/dashboard.html` in the report and in your final message.
 
 Write `SITE_COPY_REPORT.md`. The pages table is **generated from the ledger**, never hand-assembled:
 
