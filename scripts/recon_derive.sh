@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/recon_derive.sh <home-url> [session=cap1]
+# scripts/recon_derive.sh <home-url> [session=<project>-cap1]
 #
 # Step 1.5 in one command, run once after capture_all.sh has landed every page:
 #   fonts + @font-face sources + breakpoints + stylesheets  (css_extract.js, aria2c)
@@ -11,7 +11,8 @@
 # Everything downstream (Step 2 catalog, Step 3 tokens, Step 4 heroes, Step 7
 # target) reads these files. Nothing here needs judgment; read what it prints.
 set -euo pipefail
-URL="$1"; S="${2:-cap1}"
+P=$(basename "$PWD" | tr -cd 'A-Za-z0-9')  # browser sessions are global to the machine: name them per project
+URL="$1"; S="${2:-$P-cap1}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -f recon/pages.json ] || { echo "recon/pages.json missing - run scripts/sitemap.py and capture_all.sh first"; exit 1; }
 mkdir -p recon/css public/fonts
@@ -59,5 +60,5 @@ echo "== tokens (measured, with counts)";      python3 "$HERE/tokens_histogram.p
 echo "== structural fingerprint";              python3 "$HERE/fingerprint.py"
 echo "== template & chrome census";            python3 "$HERE/classify.py"
 FIRST_SLUG=$(jq -r '.[0].slug' recon/pages.json); FIRST_URL=$(jq -r '.[0].url' recon/pages.json)
-echo "== reproducibility ceiling ($FIRST_SLUG)"; "$HERE/ceiling.sh" "$FIRST_SLUG" "$FIRST_URL" 1440
+echo "== reproducibility ceiling ($FIRST_SLUG)"; "$HERE/ceiling.sh" "$FIRST_SLUG" "$FIRST_URL"
 echo "== done: recon/{fonts,breakpoints,tokens,catalog-proposal,census}.json, parity.json._ceiling. Commit: wip: site-copy capture"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""build_dashboard.py [project_dir] [--target 97]
+"""build_dashboard.py [project_dir] [--target N]
 
 Writes recon/ui/dashboard.html from recon/parity.json and the screenshots on disk.
 Read-only over the run: it reports the ledger and never re-scores anything.
@@ -9,7 +9,8 @@ import json
 import os
 from pathlib import Path
 
-WIDTHS = {1440: ("desktop", "desktop", "wb"), 375: ("mobile", "mobile", "wb-mobile")}
+import ledger
+import viewports
 
 
 def load(path, default):
@@ -19,15 +20,14 @@ def load(path, default):
         return default
 
 
-def verdict(entry, target):
-    """Score and height gates only. The functional checklist is not in the ledger."""
-    score, blank, self_ = (entry.get(k) for k in ("parity", "blank", "self"))
-    if score is None or blank is None or self_ is None or self_ <= 99.9 or score - blank < 10:
-        return "void"
-    height = entry.get("heightDeltaPct")
-    if height is None or abs(height) > 10:
+def verdict(entry, target, cap):
+    """What the ledger can show. The side-by-side read-out is not in it."""
+    result, failed = ledger.judge(entry, target, cap)
+    if result in ("PASS", "STOP", "VOID"):
+        return {"PASS": "met", "STOP": "accepted", "VOID": "void"}[result]
+    if "height" in failed:
         return "height"
-    return "met" if score >= target else "below"
+    return "below" if failed == ["score"] else "content"
 
 
 def first_existing(recon, out_dir, *names):
@@ -39,33 +39,38 @@ def first_existing(recon, out_dir, *names):
     return None
 
 
-def collect(recon, out_dir, target):
-    ledger = load(recon / "parity.json", {})
+def collect(recon, out_dir, override):
+    cfg = viewports.load()
+    book = load(recon / "parity.json", {})
     slugs = [p["slug"] for p in load(recon / "pages.json", []) if "slug" in p]
     # Page entries are lists; _ceiling, ceilings and knownCeilings are not pages.
     slugs += [
-        k for k, v in ledger.items()
+        k for k, v in book.items()
         if k not in slugs and k != "knownCeilings" and not k.startswith("_") and isinstance(v, list)
     ]
 
-    page_ceilings = ledger.get("ceilings") or {}
     rows = []
     for slug in slugs:
-        entries = [e for e in ledger.get(slug, []) if isinstance(e, dict)]
-        for width, (bp, live_dir, build_dir) in WIDTHS.items():
+        entries = [e for e in book.get(slug, []) if isinstance(e, dict)]
+        for bp in viewports.ordered(cfg):
+            width = cfg["viewports"][bp]["width"]
+            target = override or viewports.target(cfg, bp, slug, book)
+            cap = ledger.ceiling(book, slug, width)
+            build_dir = "wb" if bp == "desktop" else f"wb-{bp}"
             # Ledger order is chronological; pass numbers are not always monotonic.
             history = [e for e in entries if e.get("width", 1440) == width]
-            live = first_existing(recon, out_dir, f"screens/{live_dir}/{slug}.png")
+            live = first_existing(recon, out_dir, f"screens/{bp}/{slug}.png")
             build = first_existing(recon, out_dir, f"screens/{build_dir}/{slug}.png")
             if not history and not live:
                 continue
             latest = history[-1] if history else None
-            valid = [e["parity"] for e in history if verdict(e, target) != "void"]
+            valid = [e["parity"] for e in history if verdict(e, target, cap) != "void"]
             rows.append({
                 "slug": slug,
                 "width": width,
-                "status": verdict(latest, target) if latest else "unmeasured",
-                "cap": page_ceilings.get(slug),
+                "target": target,
+                "status": verdict(latest, target, cap) if latest and live and build else "unmeasured",
+                "cap": cap,
                 "score": latest.get("parity") if latest else None,
                 "best": max(valid) if valid else None,
                 "blank": latest.get("blank") if latest else None,
@@ -76,10 +81,10 @@ def collect(recon, out_dir, target):
                 "live": live,
                 "build": build,
                 "diff": first_existing(recon, out_dir, f"diffs/{slug}-{bp}-diff.png",
-                                       *([f"diffs/{slug}-diff.png"] if width == 1440 else [])),
+                                       *([f"diffs/{slug}-diff.png"] if bp == "desktop" else [])),
             })
-    ceiling = ledger.get("_ceiling") or {}
-    return {"target": target, "ceiling": ceiling.get("parity"), "rows": rows}
+    ceiling = book.get("_ceiling") or {}
+    return {"ceiling": ceiling.get("parity"), "rows": rows}
 
 
 PAGE = """<!doctype html>
@@ -103,7 +108,7 @@ tr[aria-selected=true]{background:var(--sel)}
 button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:4px;padding:3px 10px;cursor:pointer}
 button[aria-pressed=true]{background:var(--sel)}
 td button{border:0;padding:0;text-decoration:underline}
-.met{color:var(--ok)}.below,.height{color:var(--bad)}.void,.unmeasured{color:var(--warn)}
+.met,.accepted{color:var(--ok)}.below,.height,.content{color:var(--bad)}.void,.unmeasured{color:var(--warn)}
 .tools{display:flex;gap:8px;align-items:center;margin:16px 0 8px;flex-wrap:wrap}
 #view{height:80vh;overflow:auto;border:1px solid var(--line)}
 .side{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}
@@ -119,7 +124,7 @@ svg{vertical-align:middle}
 <h1>Site copy parity</h1>
 <p id="summary"></p>
 <div class="table"><table>
-<thead><tr><th>Page</th><th>Width</th><th>Status</th><th>Latest</th><th>Best</th><th>Blank floor</th><th>Height &Delta;</th><th>Pass</th><th>Trend</th></tr></thead>
+<thead><tr><th>Page</th><th>Width</th><th>Status</th><th>Latest</th><th>Target</th><th>Best</th><th>Blank floor</th><th>Height &Delta;</th><th>Pass</th><th>Trend</th></tr></thead>
 <tbody id="rows"></tbody>
 </table></div>
 <div class="tools">
@@ -135,14 +140,14 @@ svg{vertical-align:middle}
 const D = JSON.parse(document.getElementById('data').textContent);
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
-const LABEL = {met:'score + height met', below:'below target', height:'height off', void:'void: controls failed', unmeasured:'not measured'};
-const ORDER = {void:0, height:1, below:2, unmeasured:3, met:4};
+const LABEL = {met:'gates met', accepted:'accepted difference', below:'below target', height:'height off', content:'copy or image missing', void:'void: controls failed', unmeasured:'not measured'};
+const ORDER = {void:0, content:1, height:2, below:3, unmeasured:4, accepted:5, met:6};
 const rows = D.rows.slice().sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.score ?? 0) - (b.score ?? 0));
 let selected = 0, mode = 'side';
 
-const met = rows.filter(r => r.status === 'met').length;
-$('#summary').textContent = `${met} of ${rows.length} page/width pairs meet the ${D.target}% score and height gates. `
-  + `Capture ceiling: ${D.ceiling ?? 'not recorded'}. The functional checklist is not in the ledger, so this is not a pass report.`;
+const met = rows.filter(r => r.status === 'met' || r.status === 'accepted').length;
+$('#summary').textContent = `${met} of ${rows.length} page views are done: gates met, or a recorded difference accepted. `
+  + `Capture ceiling: ${D.ceiling ?? 'not recorded'}. Whether anyone looked at the side-by-side is not in the ledger.`;
 
 const num = v => el('td', {className:'n', textContent: v ?? '–'});
 function spark(values) {
@@ -161,7 +166,7 @@ rows.forEach((r, i) => {
   $('#rows').append(el('tr', {}, el('td', {}, name), num(r.width),
     el('td', {className: r.status, title: r.cap?.reason ?? '',
       textContent: LABEL[r.status] + (r.cap ? ` (page ceiling ${r.cap.value})` : '')}),
-    latest, num(r.best), num(r.blank), num(r.height == null ? null : r.height + '%'), num(r.pass), spark(r.history)));
+    latest, num(r.target), num(r.best), num(r.blank), num(r.height == null ? null : r.height + '%'), num(r.pass), spark(r.history)));
 });
 
 const shot = (src, label) => el('figure', {}, el('figcaption', {textContent: label}),
@@ -199,10 +204,11 @@ show();
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", nargs="?", default=".")
-    parser.add_argument("--target", type=float, default=97.0)
+    parser.add_argument("--target", type=float, help="one target for every row, instead of recon/viewports.json")
     args = parser.parse_args()
 
-    recon = Path(args.project).resolve() / "recon"
+    os.chdir(args.project)  # viewports.py reads recon/ from the working directory
+    recon = Path.cwd() / "recon"
     if not (recon / "parity.json").is_file():
         raise SystemExit(f"no ledger at {recon / 'parity.json'}; run Step 7 first")
     out_dir = recon / "ui"

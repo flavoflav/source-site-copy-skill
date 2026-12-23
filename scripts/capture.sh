@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# scripts/capture.sh <session> <slug> <url> <desktop|mobile> [--wb] [--harness] [--no-raw]
+# scripts/capture.sh <session> <slug> <url> <viewport> [--wb] [--harness] [--no-raw] [--prime]
+# <viewport> is a name from recon/viewports.json: desktop, tablet, mobile (scripts/viewports.py).
 #
 # THE capture contract, as a script. Both sides of every diff MUST run this -
 # if the live reference and the build are captured differently, the diff measures
 # the capture, not the build. Prose contracts drift; a script cannot.
 #
 # Modes:
-#   (none)     live reference. Writes recon/screens/{desktop,mobile}/<slug>.png,
+#   (none)     live reference. Writes recon/screens/<viewport>/<slug>.png,
 #              recon/spec/<slug>.<bp>.json, recon/raw/<slug>.json, recon/html/<slug>.html,
 #              recon/render/<slug>.<bp>.json
 #   --wb       the URL is the build (a directly openable preview document).
-#              Writes recon/screens/wb{,-mobile}/, recon/spec/<slug>.wb.<bp>.json,
+#              Writes recon/screens/wb{,-<viewport>}/, recon/spec/<slug>.wb.<bp>.json,
 #              recon/render/<slug>.wb.<bp>.json. NEVER touches the live reference.
 #   --harness  like --wb, but the URL is a preview harness (Canvas Workbench)
 #              that renders the page inside an iframe: hoists the iframe document
@@ -18,25 +19,30 @@
 #   --no-raw   skip raw_extract/html dump (ceiling.sh uses this).
 #   --review   ALSO take a DPR-2 capture into recon/screens/review/ AFTER the
 #              measurement capture. For eyes only - never fed to parity.sh.
+#   --prime    this session has not loaded the page at desktop yet. Browsers reuse
+#              a larger cached srcset image, and the live reference was captured
+#              desktop first, so load desktop once before a smaller viewport.
 # Env: OUTDIR / SPECDIR override the output directories (ceiling.sh).
 #
 # WIDTH, the part that silently corrupts everything downstream:
-#   * Scrollbar presence varies per page, so a "1440" viewport yields 1440 on
-#     pages that don't scroll and 1425 on pages that do - widths drift BETWEEN
-#     PAGES IN ONE RUN. Fix: viewport = target + scrollbar, and force
-#     `html { overflow-y: scroll }` so every page reserves it.
-#   * `screenshot --full` uses scrollWidth, so one 100vw element beside a
-#     scrollbar yields a 1455px capture. Fix: crop the result to target.
+#   * A visible scrollbar takes width from the page, on scrolling pages only, so
+#     widths drift BETWEEN PAGES IN ONE RUN. And `screenshot --full` drops the
+#     scrollbar and lays the page out again at the full viewport width, so the
+#     old "target + scrollbar" viewport measured specs at 1440 and photographed
+#     1455. Fix: hide the scrollbar and set viewport = target, so specs and
+#     pixels come from one layout.
+#   * The crop below still guards against content wider than the page.
 # Assert, never assume: this script fails loudly rather than emitting a bad PNG.
 set -euo pipefail
 S="$1"; SLUG="$2"; URL="$3"; BP="$4"; shift 4
-WB=0; HARNESS=0; RAW=1; REVIEW=0
-for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; --review) REVIEW=1;; *) echo "unknown flag $a"; exit 2;; esac; done
+WB=0; HARNESS=0; RAW=1; REVIEW=0; PRIME=0
+for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; --review) REVIEW=1;; --prime) PRIME=1;; *) echo "unknown flag $a"; exit 2;; esac; done
 
-if [ "$BP" = "desktop" ]; then W=1455; H=900; TARGET=1440; OUT=recon/screens/desktop
-else W=390; H=812; TARGET=375; OUT=recon/screens/mobile; fi
+HERE="$(cd "$(dirname "$0")" && pwd)"
+TARGET=$(python3 "$HERE/viewports.py" get "$BP" width); H=$(python3 "$HERE/viewports.py" get "$BP" height)
+W=$TARGET; OUT="recon/screens/$BP"
 if [ "$WB" = 1 ]; then
-  [ "$BP" = "desktop" ] && OUT=recon/screens/wb || OUT=recon/screens/wb-mobile
+  [ "$BP" = "desktop" ] && OUT=recon/screens/wb || OUT="recon/screens/wb-$BP"
   SPEC="recon/spec/${SLUG}.wb.${BP}.json"; RENDER="recon/render/${SLUG}.wb.${BP}.json"; RAW=0
 else
   SPEC="recon/spec/${SLUG}.${BP}.json"; RENDER="recon/render/${SLUG}.${BP}.json"
@@ -44,18 +50,30 @@ fi
 OUT="${OUTDIR:-$OUT}"
 if [ -n "${SPECDIR:-}" ]; then SPEC="$SPECDIR/$(basename "$SPEC")"; RENDER="$SPECDIR/$(basename "$RENDER")"; fi
 mkdir -p "$OUT" "$(dirname "$SPEC")" "$(dirname "$RENDER")" recon/raw recon/html
-HERE="$(cd "$(dirname "$0")" && pwd)"
+# A failed build capture must not leave a picture to be scored: not the last
+# pass's, and not a bad one of its own (the viewport-height check runs after the shot).
+if [ "$WB" = 1 ]; then
+  rm -f "$OUT/${SLUG}.png"
+  trap '[ $? = 0 ] || rm -f "$OUT/${SLUG}.png"' EXIT
+fi
 
 unwrap () { if head -c1 "$1" | grep -q '"'; then jq -r . "$1" > "$1.tmp" && mv "$1.tmp" "$1"; fi; }
 
-agent-browser --session "$S" set viewport "$W" "$H" 1 >/dev/null
-agent-browser --session "$S" open "$URL" >/dev/null
-agent-browser --session "$S" wait --load networkidle >/dev/null 2>&1 || true
-
-if [ "$HARNESS" = 1 ]; then
-  sleep 2
-  FLAT=$(agent-browser --session "$S" eval --stdin < "$HERE/flatten_iframe.js")
-  case "$FLAT" in *flattened*) ;; *) echo "FAIL ${SLUG}: flatten returned ${FLAT}"; exit 1;; esac
+load () { # <width> <height>
+  agent-browser --session "$S" set viewport "$1" "$2" 1 >/dev/null
+  agent-browser --session "$S" open "$URL" >/dev/null
+  agent-browser --session "$S" wait --load networkidle >/dev/null 2>&1 || true
+  if [ "$HARNESS" = 1 ]; then
+    sleep 2
+    FLAT=$(agent-browser --session "$S" eval --stdin < "$HERE/flatten_iframe.js")
+    case "$FLAT" in *flattened*) ;; *) echo "FAIL ${SLUG}.${BP}: flatten returned ${FLAT}"; exit 1;; esac
+  fi
+}
+load "$W" "$H"
+if [ "$PRIME" = 1 ] && [ "$BP" != desktop ] && agent-browser --session "$S" eval '!!document.querySelector("img[srcset],source[srcset]")' | grep -q true; then
+  load "$(python3 "$HERE/viewports.py" get desktop width)" "$(python3 "$HERE/viewports.py" get desktop height)"
+  agent-browser --session "$S" eval --stdin < "$HERE/scrollthrough.js" >/dev/null
+  load "$W" "$H"
 fi
 
 # Determinism pass. Overlay chrome exists on live only; animations and carousels
@@ -63,10 +81,10 @@ fi
 FONTS=$(agent-browser --session "$S" eval --stdin <<'EOF2'
 (function(){
   const sb = document.createElement('style');
-  sb.textContent = 'html{overflow-y:scroll!important}';
+  sb.textContent = 'html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important}';
   document.head.appendChild(sb);
   document.querySelectorAll(
-    '[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],'+
+    '[id*="cookie" i],[class*="cookie" i]:not(a),[id*="consent" i],[class*="consent" i],'+
     '[id*="onetrust" i],[class*="onetrust" i],[id*="intercom" i],[class*="drift" i],'+
     '[id*="hubspot-messages" i],[class*="crisp-client" i],[id*="usercentrics" i]'
   ).forEach(e => e.remove());
@@ -83,6 +101,7 @@ EOF2
 # at opacity 0, then returns to top so sticky nav is in its default state.
 FONTS=$(agent-browser --session "$S" eval --stdin < "$HERE/scrollthrough.js")
 case "$FONTS" in *loaded*) ;; *) echo "WARN ${SLUG}.${BP}: document.fonts.status=${FONTS} (want loaded) - FOUT frames read as type deltas";; esac
+case "$FONTS" in *PENDING_IMAGES*) echo "WARN ${SLUG}.${BP}: ${FONTS} - some images never loaded";; esac
 
 # Content width must equal TARGET or the diff measures the scrollbar. Measure and
 # correct once; a page whose own CSS fights this is a bug worth failing on.

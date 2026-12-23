@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""content_check.py <slug> <desktop|mobile>
+"""content_check.py <slug> <viewport>
 
 Stage 3b, content-rendered assertion. For every text-bearing string prop in
 pages/<slug>.json (and regions/*.json), assert the text actually appears in the
@@ -10,7 +10,7 @@ its content missing, and the pixel score cannot tell. One run shipped a card
 variant that ignored `body`: a 1584px band with 1384px of content absent, and
 "nothing to score". This catches it mechanically.
 """
-import json, re, sys
+import html, json, re, sys
 from pathlib import Path
 
 slug, bp = sys.argv[1], sys.argv[2]
@@ -26,7 +26,7 @@ def strings(x, path='', out=None):
     elif isinstance(x, list):
         for i, v in enumerate(x): strings(v, f'{path}[{i}]', out)
     elif isinstance(x, str):
-        t = re.sub(r'<[^>]+>', ' ', x); t = re.sub(r'&[a-z]+;|&#\d+;', ' ', t); t = re.sub(r'\s+', ' ', t).strip()
+        t = re.sub(r'<[^>]+>', ' ', x); t = html.unescape(t); t = re.sub(r'\s+', ' ', t).strip()
         looks_css = ('{' in x and '}' in x and ':' in x) or x.lstrip().startswith(('.', '@', '#')) and '{' in x
         if len(t.split()) >= 4 and not looks_css and not re.match(r'^(https?:|/|#|[\w-]+\.(png|jpg|svg|gif))', x.strip()):
             out.append((path, t))

@@ -37,11 +37,18 @@ a +7.5% height error, and an agent caught it only by measuring.
   the score by ~0; aligning ink moved a band 41→48 and a page 61→100.
   `scripts/ink.py` first. A diff mask of edge-outlined glyphs is an offset, not
   a styling bug.
-- `[rule]` **Width is not "pin the viewport".** Scrollbars make 1440 render at
-  1425 on scrolling pages only; `--full` follows `scrollWidth`. `capture.sh`
-  sets viewport = target + scrollbar, forces `html{overflow-y:scroll}`, asserts
+- `[rule]` **Width is not "pin the viewport".** Scrollbars narrow scrolling pages
+  only, and `--full` drops the scrollbar and lays the page out again wider.
+  `capture.sh` hides the scrollbar, sets viewport = target, asserts
   `clientWidth`, crops. Both sides run the same script or the diff measures the
   capture.
+- `[rule]` **Capture a tablet size.** A 13-page run scored only 1440 and 375.
+  Reviewers then checked the widths between by hand: 15 findings, 9 of them
+  major, and single checks that ran for up to 17 minutes. Capturing 768 with the
+  rest costs about 3 seconds a page and finds the same class of fault at once.
+- `[rule]` **Stop when the views pass.** On the same run 25 of 26 page views met
+  97 on the first scored pass. The next 100 minutes of re-scoring and review
+  moved no page by more than 0.4, except one real fix on one mobile view.
 - `[rule]` **DPR 1, asserted.** A Retina session yields 2880px; the normalize
   then discards the right half and every score after it is fiction.
 - `[rule]` **A capture at exactly viewport height means the page did not
@@ -61,7 +68,7 @@ a +7.5% height error, and an agent caught it only by measuring.
   first and write what you see; `content_check.py` catches the never-rendered
   prop mechanically.
 - `[rule]` **Per-page ceilings and the plateau rule are mechanical.** A page
-  capped by an unobtainable asset gets `parity.json.ceilings[slug]` the moment
+  capped by an unobtainable asset gets `ledger.py ceiling <slug>@<width>` the moment
   the cap is known; two passes under 0.5 improvement stop the page. One
   homepage burned 36 passes to finish at 78 under a Typekit font nobody recorded.
 - `[rule]` **Pin ink polarity once per site.** Auto-detection against the 128
@@ -76,10 +83,9 @@ a +7.5% height error, and an agent caught it only by measuring.
   candidate CSS at capture time, re-score, report the delta ("practices
   81.43→99.77 with `.prose > p{margin-top:0}`"). Predictions matched shipped
   scores to two decimals. It converts "I think this is the cause" into a number.
-- `[rule]` **Re-diff only what changed**, gated by `git diff` against the last
-  pass tag and `catalog.json` consumers; global files (tokens, `global.css`,
-  fonts, typography config) trigger a full re-diff. One full re-verification at
-  the end.
+- `[rule]` **Re-check only what changed.** `diff_pass.sh` skips a finished view
+  until its page spec, a component it uses, a shared file or its live capture
+  changes. One full `all --all` run at the end.
 - `[rule]` **Never suppress stderr on a diagnostic.** A `yq` failure hidden
   behind `2>/dev/null` was read as "no props".
 - `[rule]` **Do not narrate beyond the evidence.** "Colour, type and spacing are
@@ -240,7 +246,7 @@ a +7.5% height error, and an agent caught it only by measuring.
 - `[observed — verify]` **Workflow ID is install-specific.** `create_content_type`
   rejects `editorial` on installs that named theirs otherwise. Read it from
   `/admin/config/workflow/workflows/manage/<id>` or ask.
-- `[rule]` **JSON:API on Canvas is `/api/`, not `/jsonapi/`.** Read the prefix
+- `[rule]` **The JSON:API prefix varies by site** (`/api/` and `/jsonapi/` both seen). Read the prefix
   from `drupalSettings.canvasData.v0.jsonapiSettings.apiPrefix`.
 - `[observed — verify]` **Most `?include=` paths 400; `filter[path.alias]` 503s.**
   Fetch the bare collection, match client-side, fetch media per UUID.
@@ -263,6 +269,31 @@ a +7.5% height error, and an agent caught it only by measuring.
   the JSON file as source of truth.
 - `[rule]` **Content types are not for every page.** Repeatable list content
   only, and the user decides which.
+
+## Works in Workbench, breaks on Source
+
+None of these shows in Workbench. Check the first five before the first push.
+
+- `[rule]` **Import `JsonApiClient` in the component's own `index.jsx`.** Canvas
+  gives a component the site's API address only when it sees the import there.
+  From a shared `src/lib` helper it silently never loads, and a header with a
+  fallback list looks right while ignoring every menu edit. To prove a menu is
+  live, change a title in the response and see it on the page.
+- `[rule]` **Every declared slot counts as filled on Source.** `header && …` is
+  always true there. Test for content, not for the slot.
+- `[rule]` **Drupal wraps each component in a `div`.** `> *` selectors, grid
+  children and `:first-child` then hit the wrapper.
+- `[rule]` **Tailwind classes used only in `src/lib` are not in the pushed CSS.**
+  Name them in a component file as well.
+- `[rule]` **A theme with its own Tailwind build can override utilities** of the
+  same name. Look at one published page before styling is called done.
+- `[observed — verify]` **Image paths inside a JSON string prop are not handled
+  as media.** They need a hosted URL.
+- `[observed — verify]` **Lists are cached for 15 minutes.** A node published
+  since then is missing, so a detail page says "not found". Ask again with a
+  filter that changes the address before giving up.
+- `[observed — verify]` **Parallel page writes deadlock the database.** One page
+  at a time; menu items and nodes were fine in batches.
 
 ## Running with a fleet
 

@@ -26,7 +26,7 @@ Everything here is a shell loop, not a model task. Nothing below requires judgme
 Both PNGs must be exactly the capture width. A Retina session at DPR 2 produces 2880px and the embed in Stage 1 silently crops it.
 
 ```bash
-W=1440   # or 375 for mobile
+W=$(python3 scripts/viewports.py get desktop width)
 for f in live.png wb.png; do
   w=$(vipsheader -f width "$f")
   [ "$w" -eq "$W" ] || { echo "FAIL: $f is ${w}px wide, expected $W — fix the agent-browser viewport/DPR and re-capture"; exit 1; }
@@ -260,7 +260,7 @@ Two rules that follow from it:
 
 ## Stage 4 — Localize deltas by component (diff_bands.py)
 
-Run against the **diff mask** from Stage 3. It sums changed pixels per horizontal band and emits `recon/diffs/<slug>-regions.json`; join the dirty bands' y-ranges against `recon/catalog.json` `regions` to get **components ranked by diff-pixel count**. The model then diagnoses the top offenders instead of visually re-walking a 15,000px page.
+Run against the **diff mask** from Stage 3. It sums changed pixels per horizontal band and emits `recon/diffs/<slug>-<bp>-regions.json`; join the dirty bands' y-ranges against `recon/catalog.json` `regions` to get **components ranked by diff-pixel count**. The model then diagnoses the top offenders instead of visually re-walking a 15,000px page.
 
 > **Ships as [`scripts/diff_bands.py`](../scripts/diff_bands.py)**, with
 > [`scripts/name_bands.py`](../scripts/name_bands.py) doing the catalog join that
@@ -269,43 +269,56 @@ Run against the **diff mask** from Stage 3. It sums changed pixels per horizonta
 > full page sums in well under a second, where the original per-pixel Python loop
 > took 10-20s and was the slowest thing in the loop.
 
-Example join against the catalog: a dirty band at `y0: 600, y1: 700` on `home` maps to whichever component's `catalog.json` entry has `"regions": {"home": [<y0 ≤ 700>, <y1 ≥ 600>]}` — overlapping spans name the component. When `shadowBands` is non-empty, the fix is the first entry in `recon/layout/<slug>.diff.json` (the section whose bottom edge is `cascadeFromY`); re-diff after that fix before reading any shadow band.
+Example join against the catalog: a dirty band at `y0: 600, y1: 700` on `home` maps to whichever component's `catalog.json` entry has `"regions": {"home": [<y0 ≤ 700>, <y1 ≥ 600>]}` — overlapping spans name the component. When `shadowBands` is non-empty, the fix is the first entry in `recon/layout/<slug>.<bp>.ledger.json` (the section whose bottom edge is `cascadeFromY`); re-diff after that fix before reading any shadow band.
 
 ## Stage 5 — Parity ledger
 
 `recon/parity.json` is the single source of truth for scores. Append one entry per page per pass:
 
 ```json
-{ "home": [ {"pass": 1, "parity": 20.56, "blank": 5.85, "self": 100.0,
-              "heightDeltaPct": -25.4, "metric": "content-masked-mae",
-              "ts": "2026-07-17T18:04:00Z"},
-            {"pass": 2, "parity": 61.30, "blank": 5.85, "self": 100.0,
-              "heightDeltaPct": -4.1,  "metric": "content-masked-mae",
-              "ts": "2026-07-17T18:31:00Z", "knownCeiling": null} ] }
+{ "home": [ {"pass": 1, "width": 1440, "parity": 99.72, "blank": 24.1, "self": 100.0,
+              "heightDeltaPct": 0.0, "metric": "content-masked-mae", "ts": "2026-12-22T18:04:00Z",
+              "target": 99, "gates": {"content": true, "text": true, "images": true},
+              "inputs": "0322685913cc5f09"} ],
+  "ceilings": { "research@768": {"value": 71.24, "reason": "stats wrap on purpose"} } }
 ```
 
 - The Step 8 report table generates from this file — never hand-assemble it.
-- The plateau rule triggers from it mechanically: two most recent entries for a page within 0.3 points of each other and below PARITY_TARGET → stop patching, do the structural analysis in SKILL.md.
-- `knownCeiling` records a delta the toolchain cannot close (a font unavailable on the Workbench side, a third-party embed). It is reported, never hidden, and it does not lower the bar — it tells the user *why* a page sits where it sits.
+- The plateau rule triggers from it mechanically: the last two passes at one viewport each improving by less than 0.5 and still below target → stop patching, do the structural analysis in SKILL.md.
+- `ceilings` (written with `scripts/ledger.py ceiling`) records a delta the toolchain cannot close (a font unavailable on the Workbench side, a third-party embed). It is reported, never hidden, and it excuses the score only, never missing content.
+- `inputs` is a fingerprint of everything the view is built from and compared with; `next_pages.py` skips the view while it holds. Verdicts are not stored: `ledger.py judge()` works them out from today's targets.
 - Record `blank` and `self` alongside every score. An entry without its controls
   is not evidence.
 
-### Pass gate — all six, not just the score
+### Pass gate
 
-A page passes when **every** one of these holds. The score alone was the old
-gate, and it let a 34%-short page with a wrong-coloured header and an invisible
-logo wall pass four consecutive times.
+`measure.sh` applies it and prints one verdict per page view. SKILL.md, "The
+score, defined once", is the rule; this is where each part comes from.
 
-1. **Content-normalized parity ≥ PARITY_TARGET**, per band (Stage 3 + Stage 4).
-2. **Controls pass** — `self > 99.9` and `score − blank ≥ 10` (Stage 0). The blank
-   floor is recorded, never thresholded.
-3. **`HEIGHT_DELTA_PCT` within ±10%** (Stage 1), reported as its own number.
-4. **Layout ledger clean** — no section-count mismatch, no unexplained shift
-   (Stage 0). A count mismatch is a Step 6 page bug; fix it before any pixel
-   work.
-5. **Render assertions and the content-rendered check pass** (Stage 0.5 below; `content_check.py`).
-6. **The full-resolution side-by-side was opened and a written read-out exists** in `recon/diffs/<slug>.md` (Stage 6 below).
-7. **Neither stopping rule fired** — the score is not within 2 of a recorded per-page ceiling (`parity.json.ceilings`), and the last two passes were not both under 0.5 improvement (`measure.sh` prints `STOP` / `PLATEAU`).
+| gate | from | relaxes with a lower target? |
+|---|---|---|
+| score ≥ target | `viewports.py target <viewport> <slug>` | it is the target |
+| controls: `self > 99.9`, `score − blank ≥ 10` | `parity.sh` | no |
+| height within ±10%, ±3% when the target is below 97 | Stage 1 | no, it tightens |
+| every text prop rendered | `content_check.py` | no |
+| at most 3% of the words in live's sentences missing, and at most two short labels | `text_check.py` | no |
+| as many visible `<img>` as live, and every loaded one visible | `render_assert.js` | no |
+
+`STOP` (within 2 of a recorded page ceiling) excuses the score only. Then open the
+side-by-side once and write the read-out in `recon/diffs/<slug>.md`.
+
+What a score lets through, measured on live pages scored against a damaged copy
+of themselves:
+
+| damage | score, six page views |
+|---|---|
+| one middling section blanked (6–10% of the page) | 91–99 |
+| the largest section blanked (10–21%) | 79–94 |
+| everything below the first section moved 4px | 85–95 |
+| everything below the first section moved 24px | 72–88 |
+
+So a low score is often one early shift, and a high score can hide a missing
+section. That is why the other gates do not move with the target.
 
 ## Stage 0.5 — Render assertions (what pixels cannot tell you)
 
@@ -316,7 +329,8 @@ on both sides into `recon/render/<slug>.<bp>.json` / `<slug>.wb.<bp>.json`, and
 `recon/layout/<slug>.<bp>.render.txt`). It also carries the loaded-font list,
 so the Step 7 font parity check is the same comparison.
 
-Fail the page on any of:
+`visibleImgCount` is a gate. Read the rest when a page fails (`RENDER READ` in the log); they compare
+markup, so a page can differ here and still be right:
 
 - `bandCount` differs from live → missing or extra section (Step 6 page bug).
 - `bandBackgrounds` dark/light sequence differs from live → a band is on the
@@ -329,7 +343,7 @@ Fail the page on any of:
 - `duplicateImgSrcs` non-empty → the same asset placed twice on one page.
 - `h1` size/weight/colour differ materially from live.
 
-## Stage 6 — Side-by-side review (mandatory, every pass)
+## Stage 6 — Side-by-side review (once per page view)
 
 ```bash
 vipsthumbnail "$L" --size 700x100000 -o /tmp/l.png
@@ -338,7 +352,7 @@ lh=$(vipsheader -f height /tmp/l.png); wh=$(vipsheader -f height /tmp/w.png)
 P=$(( lh > wh ? lh : wh ))
 vips embed /tmp/l.png /tmp/lp.png 0 0 700 "$P" --background "200 200 200"
 vips embed /tmp/w.png /tmp/wp.png 0 0 700 "$P" --background "200 200 200"
-vips arrayjoin "/tmp/lp.png /tmp/wp.png" "recon/diffs/${slug}-sbs.png" \
+vips arrayjoin "/tmp/lp.png /tmp/wp.png" "recon/diffs/${slug}-${bp}-sbs.png" \
   --across 2 --shim 12 --background "120 120 120"
 ```
 
@@ -361,27 +375,18 @@ every number above it.
 Report table (Step 8):
 
 ```bash
-jq -r 'to_entries[] | select(.key | startswith("_") | not) | [.key, (.value | last.parity), (.value | last.blank), (.value | last.self), (.value | last.heightDeltaPct), (.value | length), (.value | last.knownCeiling // "")] | @tsv' recon/parity.json
+jq -r '.ceilings as $c | to_entries[] | select(.value | type == "array" and length > 0) | select(.key != "knownCeilings") | .key as $k | .value | group_by(.width)[] | [$k, last.width, last.parity, last.target, last.blank, last.self, last.heightDeltaPct, length, (($c["\($k)@\(last.width)"] // $c[$k]).reason // "")] | @tsv' recon/parity.json
 ```
 
-Plateau detection:
+What is left at a viewport, without running anything:
 
 ```bash
-jq -r 'to_entries[] | select(.key | startswith("_") | not) | select((.value | length) >= 2)
-  | . as $e | ($e.value[-1].parity - $e.value[-2].parity) as $d
-  | select((if $d < 0 then -$d else $d end) < 0.3 and $e.value[-1].parity < 97)
-  | "\($e.key): plateaued at \($e.value[-1].parity)"' recon/parity.json
-```
-
-Pages still below the bar (drives the hash-gated next pass):
-
-```bash
-jq -r 'to_entries[] | select(.key | startswith("_") | not) | select((.value | last.parity) < 97) | .key' recon/parity.json
+python3 scripts/next_pages.py tablet,mobile
 ```
 
 ## One-shot per-page driver
 
-Wire Stages 0–5 into one script so a pass is `for slug in $(cat pages); do scripts/measure.sh $slug $W; done` after all screenshots have landed. Run `shellcheck` on it before first use.
+`scripts/diff_pass.sh <viewport>` runs a whole pass; it calls the per-page script below for each view that needs it.
 
 > **Ships as [`scripts/measure.sh`](../scripts/measure.sh).**
 > Run `scripts/measure.sh <slug> <width> <pass>` after all screenshots for the

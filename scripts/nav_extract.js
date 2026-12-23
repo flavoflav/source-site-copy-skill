@@ -5,7 +5,10 @@
 // re-evals with window.__navState = <root index> to collect the panel's links,
 // because many sites populate megamenu children only on hover.
 (function () {
-  const abs = (h) => { try { return new URL(h, location.href).pathname + (new URL(h, location.href).search || ''); } catch { return h; } };
+  // Same-site links become paths. Anything else (another host or subdomain,
+  // mailto:, tel:) keeps its full URL, or the menu item would point nowhere.
+  const bare = (host) => host.replace(/^www\./, '');
+  const abs = (h) => { try { const u = new URL(h, location.href); return /^https?:$/.test(u.protocol) && bare(u.host) === bare(location.host) ? u.pathname + u.search : u.href; } catch { return h; } };
   const vis = (el) => { const r = el.getBoundingClientRect(); const c = getComputedStyle(el); return r.width > 1 && r.height > 1 && c.visibility !== 'hidden' && c.opacity !== '0'; };
   const txt = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
   const header = document.querySelector('header, [role="banner"]') || document.body;

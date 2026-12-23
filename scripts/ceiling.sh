@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/ceiling.sh <slug> <url> <width>
+# scripts/ceiling.sh <slug> <url> [width, default desktop]
 #
 # MANDATORY Step 7 pre-flight. Captures the LIVE page twice under the identical
 # contract and scores it against itself. That is the reproducibility ceiling: no
@@ -7,14 +7,15 @@
 #
 # Captures go to a temp directory - this never overwrites the Step 1 reference.
 set -u
-slug=$1; url=$2; W=${3:-1440}
-BP=desktop; [ "$W" = 375 ] && BP=mobile
+slug=$1; url=$2; W=${3:-$(python3 scripts/viewports.py get desktop width)}
+BP=$(python3 scripts/viewports.py name "$W") || exit 1
+P=$(basename "$PWD" | tr -cd 'A-Za-z0-9')  # browser sessions are global to the machine: name them per project
 T=$(mktemp -d "${TMPDIR:-/tmp}/ceil.XXXXXX"); trap 'rm -rf "$T"' EXIT
 
-OUTDIR="$T/A" SPECDIR="$T/A" ./scripts/capture.sh ceilA "$slug" "$url" "$BP" --no-raw >/dev/null
-OUTDIR="$T/B" SPECDIR="$T/B" ./scripts/capture.sh ceilB "$slug" "$url" "$BP" --no-raw >/dev/null
-agent-browser --session ceilA close >/dev/null 2>&1 || true
-agent-browser --session ceilB close >/dev/null 2>&1 || true
+OUTDIR="$T/A" SPECDIR="$T/A" ./scripts/capture.sh "$P-ceilA" "$slug" "$url" "$BP" --no-raw >/dev/null
+OUTDIR="$T/B" SPECDIR="$T/B" ./scripts/capture.sh "$P-ceilB" "$slug" "$url" "$BP" --no-raw >/dev/null
+agent-browser --session "$P-ceilA" close >/dev/null 2>&1 || true
+agent-browser --session "$P-ceilB" close >/dev/null 2>&1 || true
 
 HA=$(vipsheader -f height "$T/A/$slug.png"); HB=$(vipsheader -f height "$T/B/$slug.png")
 M=$(( HA < HB ? HA : HB ))
@@ -45,4 +46,11 @@ if c < 99.0:
     print('  BEFORE reading any build score. Report this to the user; do not silently')
     print('  chase deltas smaller than this.')
 else:
-    print('  Pipeline is reproducible. A low build score is a real gap, not noise.')"
+    print('  Pipeline is reproducible. A low build score is a real gap, not noise.')
+import sys; sys.path.insert(0, 'scripts')
+import viewports
+cfg = viewports.load()
+for bp in viewports.ordered(cfg):
+    for slug in [None, *cfg['pages']]:
+        want, got = viewports.asked(cfg, bp, slug), viewports.target(cfg, bp, slug)
+        if got < want: print(f'  TARGET LOWERED, tell the user: {slug or \"every page\"} at {bp}, asked {want}, best possible here {got}')"

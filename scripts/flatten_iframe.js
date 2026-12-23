@@ -22,6 +22,8 @@
     .forEach((s) => document.head.appendChild(s.cloneNode(true)));
   for (const a of inner.body.attributes) document.body.setAttribute(a.name, a.value);
   document.body.innerHTML = '';
+  // The hoisted <body> must not paint over out-of-flow layers behind the content.
+  inner.body.style.background = 'transparent';
   document.body.appendChild(inner.body);
   document.querySelectorAll('main[style]').forEach((m) => {
     m.style.paddingLeft = '0px'; m.style.paddingRight = '0px';

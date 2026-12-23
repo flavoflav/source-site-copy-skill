@@ -6,7 +6,7 @@ Four artifacts come out of this step, all under `recon/`:
 
 | Artifact | Produced by | Consumed by |
 |---|---|---|
-| `spec/<slug>.desktop.json`, `spec/<slug>.mobile.json` | `scripts/spec_extract.js` (browser eval) | everything below, Step 5 conformance, Step 7 ledger |
+| `spec/<slug>.<viewport>.json` | `scripts/spec_extract.js` (browser eval) | everything below, Step 5 conformance, Step 7 ledger |
 | `fonts.json` + `fonts/*` + `css/*.css` + `breakpoints.json` | same eval + `aria2c` | Step 3 tokens, Step 5 font self-hosting, Step 7 font parity |
 | `tokens.json` (measured, with usage counts) | `scripts/tokens_histogram.py` | Step 3, Step 5 |
 | `catalog-proposal.json` | `scripts/fingerprint.py` | Step 2 (replaces the class-name signature pass) |
@@ -24,7 +24,8 @@ here so the reasoning next to each one survives.
 | `sitemap.py` | Step 1b page discovery from `sitemap.xml` (falls back to `nav.json`); writes `pages.json` with capture groups and `urls-all.json` for content-type candidates. |
 | `nav_capture.sh` + `nav_extract.js` | Step 1a: main + footer navigation, hover-opened panels, sticky and mobile states → `nav.json`, `footer-nav.json`, `_nav-*.png`. |
 | `capture.sh` | **The capture contract, executable.** Both sides of every diff run this (`--wb` / `--harness` for the build side). |
-| `capture_all.sh` | Runs `capture.sh` for every page in `pages.json`, both breakpoints, N parallel sessions, then the completeness gate. |
+| `capture_all.sh` | Runs `capture.sh` for every page in `pages.json`, every viewport, N parallel sessions, then the completeness gate. Failed build views are retried one at a time. |
+| `link_assets.sh` | Links `public/{media,fonts}` into Canvas Workbench's publicDir, which 0.15 needs (Step 6.5). Local preview only. |
 | `recon_derive.sh` | **Step 1.5 in one command**: fonts/breakpoints/stylesheets, self-hosted fonts + known ceilings, `tokens_histogram`, `fingerprint`, `classify`, `ceiling`. |
 | `classify.py` | **Step 2.0 census.** Chrome families clustered on measured header/footer height, band census across pages, renders-nothing list, `<picture>` hero sources → `recon/census.json`. |
 | `bands.py` | Shared band layer for multi-page runs: `band()`, `gap()` (raises on an unknown gap), `lift()` HTML→prose, `hold_height()` for embeds; reads `recon/bands.json`. |
@@ -43,7 +44,7 @@ here so the reasoning next to each one survives.
 | `ceiling.sh` | **Reproducibility ceiling.** Run once per site before any diffing. |
 | `parity.sh` | **The** scorer — page score and both controls call this one function. |
 | `ink.py` | Ink-vs-box diagnostic; the first rung of the Step 7 ladder. |
-| `measure.sh` | One page, one pass: ledger, render assertions, crop, controls, score, mask, bands, side-by-side, locked ledger append. |
+| `measure.sh` | One page, one pass: ledger, render assertions, crop, controls, score, mask, bands, side-by-side, locked ledger append. Refuses a build picture older than the files it was built from. |
 | `pagelib.py` | Step 6 page/region templater: `node()`/`emit()` enforce parent-before-child element order. |
 
 ## Table of contents
@@ -69,26 +70,26 @@ not the build. **Both sides run the same script:**
 scripts/capture.sh live-d <slug> <live-url>    desktop              # live reference
 scripts/capture.sh wb-d   <slug> <preview-url> desktop --wb         # build: directly openable preview document
 scripts/capture.sh wb-d   <slug> <workbench-url> desktop --harness  # build: page inside a harness iframe (Workbench)
-scripts/capture_all.sh 3                                            # every page in pages.json, both breakpoints, 3 sessions
+scripts/capture_all.sh 3                                            # every page in pages.json, every viewport, 3 sessions
 ```
 
-`--wb` and `--harness` write to `recon/screens/wb{,-mobile}/` and `recon/spec/<slug>.wb.<bp>.json`; they never touch the live reference. Both sides also write `recon/render/` (render assertions and loaded fonts) for Step 7 stage 3b.
+`--wb` and `--harness` write to `recon/screens/wb{,-<viewport>}/` and `recon/spec/<slug>.wb.<bp>.json`; they never touch the live reference. Both sides also write `recon/render/` (render assertions and loaded fonts) for Step 7 stage 3b.
 
 Prose contracts drift between the two sides; a script cannot. What it enforces:
 
 1. **Content width, deterministically.** This is the part that silently corrupts
    everything downstream, and "pin the viewport to 1440" does **not** achieve it:
-   - A scrollbar takes width from the content box, so a 1440 viewport yields 1440
-     on pages that do not scroll and 1425 on pages that do — **widths drift
-     between pages in the same run**, and the diff then measures the scrollbar.
-     Fix: set the viewport to `target + scrollbar` (1455 / 390) and force
-     `html { overflow-y: scroll }` so every page reserves it.
-   - `screenshot --full` uses **scrollWidth**, so a single 100vw element beside a
-     scrollbar produces a 1455px PNG. Fix: crop the finished screenshot to target.
+   - A visible scrollbar takes width from the page on scrolling pages only, so
+     widths drift between pages in the same run.
+   - `screenshot --full` drops the scrollbar and lays the page out again at the
+     full viewport width. The old fix (viewport = target + scrollbar) therefore
+     measured specs at 1440 and photographed 1455. Fix: hide the scrollbar and
+     set viewport = target, so specs and pixels come from one layout.
+   - The screenshot is still cropped to target, for content wider than the page.
    - Then *measure* `clientWidth` and correct once. Assert, never assume.
 2. **DPR 1.** On a Retina Mac the default is DPR 2 → a 2880px PNG → the Step 7
    normalize discards the right half and every score after it is fiction.
-3. **Determinism pass.** Overlay chrome removed, animations and transitions
+3. **Determinism pass.** Overlay chrome and chat widgets (frames pinned to the window) removed, animations and transitions
    frozen, carousels pinned, fonts loaded.
 4. **Scroll-through**, then back to top: fires every IntersectionObserver reveal
    so nothing is measured at `opacity: 0`, and leaves sticky nav in its default
@@ -152,7 +153,7 @@ The invariants that matter, and why each is there:
 
 Notes on reading the output: `rect.y` is document-relative (scroll offset added) so a section's `[y, y+h]` is its band in the full-page screenshot — write it straight into `recon/catalog.json` `regions`. `s` holds only values that differ from the default, so an empty `s` means "unstyled box." `cls` is kept so a human can find the element in devtools; **no script in this skill keys on class names**, because Tailwind, CSS Modules, and styled-components make them meaningless.
 
-Run it for every page at both breakpoints through the driver, never by hand
+Run it for every page at every viewport through the driver, never by hand
 (the loop that used to sit here skipped the determinism pass and the width
 assertion, which is exactly the drift the script exists to prevent):
 
@@ -160,7 +161,7 @@ assertion, which is exactly the drift the script exists to prevent):
 scripts/capture_all.sh 3      # 3 parallel sessions; ends with spec_verify.py on every page
 ```
 
-Mobile specs are captured for **every** page, not just home + 2 reps. Mobile screenshots may still be limited to home + reps for the pixel diff, but the responsive *structure* (stacking order, column collapse, hidden elements) of every page is a few KB and it is what stops the builder from guessing breakpoints.
+Every page is captured at every viewport, specs and screenshots. The responsive *structure* (stacking order, column collapse, hidden elements) is what stops the builder from guessing breakpoints.
 
 ---
 
@@ -258,7 +259,7 @@ One script, two uses. **Step 5 component gate:** live spec of one section vs Wor
 python3 scripts/spec_conform.py recon/spec/home.desktop.json /tmp/wb-heroBanner.json --section 1 --tol 2
 ```
 
-Exit 0 = numerically conformant; go to the pixel gate. Non-zero = the list *is* the fix list, in order. The first `SIZE` or `MISSING` finding at the shallowest depth is the one to fix first; everything below it is usually a consequence. Run both breakpoints (`--section` against the `.mobile.json` spec with a 375-wide Workbench render).
+Exit 0 = numerically conformant; go to the pixel gate. Non-zero = the list *is* the fix list, in order. The first `SIZE` or `MISSING` finding at the shallowest depth is the one to fix first; everything below it is usually a consequence. Desktop only: the second pass of Step 7 checks the other sizes.
 
 **Step 7 ledger usage.** `python3 scripts/spec_conform.py recon/spec/<slug>.desktop.json recon/spec/<slug>.wb.desktop.json --sections-only` replaces `layout_ledger.py`. Same alignment, same tolerance, one extraction function on both sides. Drop `--sections-only` to get the full per-element list for the page when the pixel diff flags a band — it names the element and the property, which is faster than reading a diff image.
 
@@ -278,6 +279,7 @@ Exit 0 = numerically conformant; go to the pixel gate. Non-zero = the list *is* 
 - **Props sketch:** eyebrow?, title, intro, items[{icon, title, body}], columns, tone
 - **Base:** cardGrid (Source Component Library) | new
 - **Spec (desktop 1440):** section pad 96/0/96/0 · bg #f5f7fa · container maxW 1200 · heading type/h2 (Inter 40/48 w700, #0b1220, center) · intro type/body-lg (18/28 w400, #4b5563) mt 16 · grid 3 cols gap 32 mt 56 · card pad 32 radius 12 bg #fff shadow/card · icon 48×48 · card title 20/28 w600 mt 24 · card body 16/26 w400 mt 8
+- **Spec (tablet 768):** grid 2 cols gap 24 (switches at 1024) · rest as desktop
 - **Spec (mobile 375):** section pad 64/20/64/20 · grid 1 col gap 24 · heading 32/40 · card pad 24
 - **Notes:** icon is inline SVG, fill = text color (render as <img> only if MID exists)
 ```

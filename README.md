@@ -1,6 +1,6 @@
 # site-copy
 
-> Copy a live website into Acquia Source Workbench as native components, pages, menus, and media — at ≥97% measured visual parity, with editor-ready CMS wiring.
+> Copy a live website into Acquia Source Workbench as native components, pages, menus, and media — matched to a measured target you set for desktop, tablet and mobile, with editor-ready CMS wiring.
 
 `site-copy` is a procedural skill for Claude that turns "copy this URL into Source" into a deterministic, eight-step pipeline. The output isn't a snapshot or an export — it's real Source artifacts that an editor can immediately log in and modify.
 
@@ -14,7 +14,7 @@ When the skill finishes a clean run on an Acquia Source Canvas project:
 
 **On disk:**
 
-- `recon/` — full reconnaissance archive (per-page JSON, desktop and mobile screenshots, navigation interaction-state screenshots, component catalog, design tokens, media manifest, MID mapping, menu mapping, per-page diff files)
+- `recon/` — full reconnaissance archive (per-page JSON, desktop, tablet and mobile screenshots, navigationdesktop and mobile screenshots, navigation interaction-state screenshots, component catalog, design tokens, media manifest, MID mapping, menu mapping, per-page diff files)
 - `public/media/` — every downloaded image, validated
 - `src/components/<name>/` — every component with `component.yml` and implementation, lint-clean and validated
 - `pages/*.json` — Workbench preview specs
@@ -114,7 +114,7 @@ Two skills + their underlying CLIs make the skill dramatically faster and more r
 
 #### `agent-browser`
 
-The skill's primary browser-automation driver. Used in Step 1 (capture) and Step 7 (visual diff loop) for navigating the live site, taking full-page screenshots at desktop and mobile widths, extracting computed styles, capturing navigation interaction states, and running pixel-diffs between the Workbench build and live.
+The skill's primary browser-automation driver. Used in Step 1 (capture) and Step 7 (visual diff loop) for navigating the live site, taking full-page screenshots at desktop, tablet and mobile widthsfull-page screenshots at desktop and mobile widths, extracting computed styles, capturing navigation interaction states, and running pixel-diffs between the Workbench build and live.
 
 This is the **preferred** browser automation tool for `site-copy` — not the Claude in Chrome extension. The daemon-backed CLI is faster across multi-step workflows because the browser stays open between commands, and it parallelizes cleanly (three `--session` browsers in parallel cuts capture time by ~60% on a 10-page site).
 
@@ -190,7 +190,7 @@ If any check fails, the skill stops and asks.
 
 ### Step 1 — Capture
 
-For each page reachable from the primary navigation (capped at 12), `agent-browser` captures everything needed in one pass: images and natural dimensions, hero `<video>` posters as fallback, computed styles for tokens, content text, and navigation structure. Full-page screenshot at 1440px desktop, plus 375px mobile for the homepage and 2–3 representative pages.
+For each page reachable from the primary navigation (capped at 12), `agent-browser` captures everything needed in one pass: images and natural dimensions, hero `<video>` posters as fallback, computed styles for tokens, content text, and navigation structure. Every page gets a full-page screenshot at all three sizes (default 1440, 768 and 375px).Full-page screenshot at 1440px desktop, plus 375px mobile for the homepage and 2–3 representative pages.
 
 Parallelizes across multiple `agent-browser` sessions for larger sites.
 
@@ -257,13 +257,11 @@ Pages and regions are generated with the shipped `scripts/pagelib.py`, whose `no
 
 This is where parity gets won. The score is `scripts/parity.sh` (content-masked, with blank and self controls and a per-site reproducibility ceiling); `scripts/measure.sh` runs the whole per-page pipeline.
 
-For each page: full-page Workbench screenshot at 1440px (and 375px mobile for representatives), screenshots of every nav interaction state, side-by-side with the matching live screenshots. `odiff` produces a numeric parity score and a diff image; the skill walks top-to-bottom and writes every delta into `recon/diffs/<slug>.md` as a checklist.
+For each page: full-page Workbench screenshot at 1440px first, then 768px and 375px, screenshots of every nav interaction state, side-by-side with the matching live screenshots. `parity.sh` gives the score and `odiff` marks where the pages differ; the skill looks at each side-by-side once and writes what it sees into `recon/diffs/<slug>.md`.
 
 Each delta gets classified: component bug (fixes every page) or page bug (this page only). Apply fixes, re-screenshot, re-score.
 
-Strict 100-point rubric, no partial credit within rows: 15 navigation, 18 hero, 18 main content, 14 typography, 10 colors, 10 spacing, 8 images, 4 footer, 3 validation/lint-clean. Any unchecked box in the diff file zeroes that row.
-
-A page is done when it scores ≥99 and every box is checked.
+The skill asks for a target per screen size before it starts (default: desktop 99, tablet and mobile 80). It finishes desktop on every page first, then does tablet and mobile. A page is done at a size when it meets that target and nothing is missing: text, images and height are checked separately and do not relax with the target.
 
 ### Step 8 — Validate, push, report
 
@@ -281,7 +279,7 @@ After commit, validate everything (`npx canvas validate` must show `succeeded` f
 
 **On local-only Canvas:** `npx canvas push --yes` for both components and pages, `canvas reconcile-media` for media if needed.
 
-Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdown, token counts, media counts, navigation summary, push log with timestamps. If any page is below 97 on the content-masked score, the skill is not done and loops back to Step 7.
+Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdown, token counts, media counts, navigation summary, push log with timestamps. If any page misses its target at any screen size without a recorded reason, the skill is not done and loops back to Step 7.
 
 ---
 
@@ -293,7 +291,7 @@ Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdo
 
 **MCP token expiry.** Source MCP tokens expire after ~15 minutes of activity. The skill persists progress to disk after every batch and survives this — but only you can re-auth when it happens. The skill will stop and ask.
 
-**The diff loop is honest.** If the skill says a page is at 87%, it's at 87%. The rubric is strict and the diff file is the evidence. To ship at a different bar, tell the skill up front and it'll shorten the loop accordingly.
+**The diff loop is honest.** If the skill says a page is at 87%, it's at 87%. The scores, and the checks for missing text and images, are all in `recon/parity.json`. To ship at a different bar, say so when it asks for the targets.The rubric is strict and the diff file is the evidence. To ship at a different bar, tell the skill up front and it'll shorten the loop accordingly.
 
 ---
 
@@ -320,7 +318,7 @@ Against a local-only Canvas project, yes. Against Acquia Source, no. The CLI med
 Yes. Artifacts at each step persist to disk, so you can start at Step 1 and stop after Step 7 without pushing, or skip recon and use existing `recon/` files. The skill is resumable.
 
 **What if 92% is close enough?**
-Talk to the skill about it. The 97 bar on the measured score is what it enforces by default because that's what "ready to push without manual cleanup" actually means. Different engagements have different bars — say so up front.
+Talk to the skill about it. The targets are asked for at the start and stored in `recon/viewports.json`; change a number there and the affected pages are checked again.
 
 **How is this different from a manual site copy?**
 The mechanical parts are similar. The difference is the contracts that make a Source-side copy actually ship: menus before components, MCP for pages and media, components-only via CLI, scalar MIDs in batch calls, dual-source navigation wiring. Those are what partners most often get wrong on a first engagement.

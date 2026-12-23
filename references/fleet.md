@@ -18,7 +18,9 @@ is faster than the coordination.
    role section, with `<project>`, `<port>` and `<scratch>` filled in.
 5. **On each hand-back:** apply lead-owned findings (see the protocol), commit, then `SendMessage` every
    still-running agent.
-6. **Last:** the full re-diff of every page at both widths with `scripts/measure.sh`, then `SITE_COPY_REPORT.md`. The
+6. **Second pass, the lead's:** when `scripts/diff_pass.sh desktop` prints 0 left, run `scripts/diff_pass.sh tablet,mobile`.
+   Group the failures by component and send each group to that component's owner; page agents do not start it.
+7. **Last:** `scripts/diff_pass.sh all --all`, once, then `SITE_COPY_REPORT.md`. The
    final re-diff is the lead's; an agent's own numbers are not the report.
 
 ## Deriving the roles from the catalog
@@ -47,7 +49,8 @@ Rules for cutting the roles:
 ```markdown
 # Site-copy brief — <site>
 
-Scope and target: pages <list>; parity ≥ <PARITY_TARGET> (`scripts/parity.sh`) at 1440 and 375; ceiling <n>.
+Scope and target: pages <list>; sizes and targets in `recon/viewports.json`: <desktop 1440 ≥ 99, tablet 768 ≥ 80, mobile 375 ≥ 80>; ceiling <n>.
+Your pass is desktop only. The lead runs tablet and mobile once every page is done at desktop, and sends you what fails.
 
 ## Environment
 - Workbench: http://localhost:<port> — already running; never start another. Page preview `/page/<slug>`
@@ -80,15 +83,18 @@ Dependencies: <which component needs which, and who commits it first>.
   `recon/html/<slug>.html`, and the spec tree for your sections.
 - Content via props, repeatables via slot + child, design via tokens. Shared helpers live in `src/lib/` (ask the lead).
 - Pages come from `scripts/build_<slug>.py`; regenerate, never hand-edit `pages/*.json`.
-- Component gate: `spec_conform.py` on your section at both widths → 0 findings, then band parity ≥ 90 with controls.
-- Capture order = the live reference's order: desktop THEN mobile in ONE session per page. A mobile-only session
-  paints smaller srcset images than the reference and costs points that are not real.
-- Page gate: capture `--harness`, `scripts/measure.sh`, open the full-resolution side-by-side, write
-  `recon/diffs/<slug>.md`, loop to target with controls or STOP/PLATEAU.
+- Component gate: on ONE page (the one showing most variants), at desktop: `spec_conform.py` on your section → 0
+  findings, then band parity ≥ 90 with controls. Do not loop over every page that uses the component.
+- Lint and format your own files only. `canvas validate` checks the whole tree: the lead runs it once per batch.
+- Never `sleep` to wait for another agent; do the next thing you own or report.
+- Capture through `diff_pass.sh` or `capture_all.sh`. They load desktop first where a page uses srcset; a mobile-only
+  session paints smaller images than the reference and costs points that are not real.
+- Page gate: `scripts/diff_pass.sh desktop --only <your slugs>` until each prints PASS or STOP; then open the
+  full-resolution side-by-side once and write `recon/diffs/<slug>.md`.
 - Someone else's bug → your diffs file with a probe; do not edit it.
 - Commit by pathspec only; never `git add -A`; never `checkout`/`reset` a file you do not own. `npm run code:fix`
   reformats everyone's files — run prettier/eslint on your own paths.
-- Final report: what you built, gate numbers, page ledger (score / blank / self / height Δ at both widths),
+- Final report: what you built, gate numbers, page ledger (score / blank / self / height Δ at desktop; the lead runs the other sizes),
   residuals with before → after probes, lessons.
 ```
 
@@ -98,14 +104,14 @@ Dependencies: <which component needs which, and who commits it first>.
 > project. Working directory: `<project>`. Workbench is already running at http://localhost:`<port>` — do not start
 > another, and never touch other projects' servers or directories.
 > First read in full: `recon/BRIEF.md` (your contract), your entries in `recon/components.md`, the live markup
-> `recon/html/<slug>.html`, the spec tree for your sections (desktop and mobile), `recon/media.json` and the
+> `recon/html/<slug>.html`, the spec tree for your sections (every viewport), `recon/media.json` and the
 > screenshots. Read the Canvas component/page skills and the lessons skill before writing code; the generic
 > pipeline is the `site-copy` skill, Steps 5–7 and `references/lessons.md`.
 > Build against the measured spec, not by copying a reference build and not from the screenshot.
 > agent-browser session names prefixed `<prefix>-<role>`; scratch files in `<scratch>/<role>/`. Commit by pathspec only.
 > Type roles: write `text-[length:var(--text-x)] leading-[var(--text-x--line-height)]` plus weight/tracking —
 > `cn()` (tailwind-merge) silently drops a custom `text-<word>` size next to a `text-<colour>`.
-> Capture the build desktop THEN mobile in the same session.
+> Capture the build only through `scripts/diff_pass.sh` or `scripts/capture_all.sh`.
 > Setting state synchronously in `useEffect` fails lint: compute the first paint in the `useState` initializer.
 > Time-derived text (countdowns, "ago") must carry `suppressHydrationWarning` and resync after mount, because the
 > components may later render under SSR. Read the current path with `useSyncExternalStore(..., () => '')`, never
@@ -140,3 +146,7 @@ In a rehearsed 5-page, 14-component fleet the header agent was the critical path
 finished in 7–8. Splitting header from frame cut the critical path from ~21 minutes to ~12. Expect kickoff (capture,
 derive, tokens, fonts, media) to take longer than any single agent. Budget the lead's time for hand-backs and the
 final re-diff; they are not free.
+
+A 13-page, 38-component run with six agents: 23 minutes to capture and prepare, 33 to build components, 19 to a first
+full scored pass, then 100 minutes of review rounds and re-scoring of pages that had already met the bar. The two passes,
+the skipping of finished views and the single review round exist to cut that last part.

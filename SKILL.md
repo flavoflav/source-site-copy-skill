@@ -1,7 +1,7 @@
 ---
 name: site-copy
 description: >-
-  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Full migration — visual clone to ≥97% parity, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
+  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Full migration — visual clone to a match target set per screen size, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
 ---
 
 # Site Copy into Acquia Source
@@ -10,9 +10,15 @@ Copy **$ARGUMENTS** into Acquia Source: build it as Canvas components and pages 
 
 ## The score, defined once
 
-**`PARITY_TARGET = 97`** on the **content-masked score printed by `scripts/parity.sh`** (mean absolute difference over the ink mask, 0–100). That one function produces the page score, the blank control, the self control, the reproducibility ceiling and the Step 5 component gate. Nothing else is a score: not odiff's changed-pixel count at any threshold or flag, not a percentage read off a diff image, not a rubric.
+The **target** is set per viewport by the user in Step 0.5 and lives in `recon/viewports.json` (`scripts/viewports.py`). Defaults: **desktop 1440 at 99, tablet 768 at 80, mobile 375 at 80**, with an optional stricter or looser target for a single page. It applies to the **content-masked score printed by `scripts/parity.sh`** (mean absolute difference over the ink mask, 0–100). That one function produces the page score, the blank control, the self control, the reproducibility ceiling and the Step 5 component gate. Nothing else is a score: not odiff's changed-pixel count at any threshold or flag, not a percentage read off a diff image, not a rubric. "PARITY_TARGET" below means the target in force for that page and viewport.
 
-A page **passes** when all six hold: (1) latest ledger entry ≥ PARITY_TARGET, (2) that entry's controls passed — `self > 99.9` and `score − blank ≥ 10`; the blank floor is recorded beside every score and never thresholded, because it is arithmetic set by ink darkness and coverage (6 on a stark page, 33–40 on a light photo-heavy one), (3) `heightDeltaPct` within ±10%, (4) layout ledger clean, (5) render assertions pass, (6) the side-by-side was opened and every functional delta is resolved. Do not chase points past the bar: 97→99 buys anti-aliasing and sub-pixel drift editors never see. Do not claim a pass the ledger does not support.
+**Two passes, in this order.** First pass: every page at desktop, until each one is done. Second pass: tablet and mobile. The desktop pass proves content, order, tokens and type, so the second pass is left with responsive rules, which are usually a few components used on many pages. `diff_pass.sh` refuses tablet and mobile while any desktop view is unfinished.
+
+**100 is not a target.** On a 13-page run the best of 104 scores was 99.95 and none was 100. `viewports.py` caps every target at the capture ceiling minus 0.5, so a user who asks for 100 gets "as close as this capture can show" and the loop still ends. Say so when they ask for it.
+
+A page view (one page at one viewport) **passes** when `measure.sh` prints `PASS`, which it does only when all of these hold: (1) score ≥ target; (2) controls passed — `self > 99.9` and `score − blank ≥ 10`; the blank floor is recorded beside every score and never thresholded, because it is arithmetic set by ink darkness and coverage (6 on a stark page, 33–40 on a light photo-heavy one); (3) `heightDeltaPct` within ±10%, or ±3% where the target is below 97; (4) every text prop rendered (`content_check.py`); (5) live's visible copy is there: at most 3% of the words in sentences missing, and at most two different short labels (`text_check.py`); (6) the build shows at least as many images as live, and every one that loads is visible. (`<img>` only: a missing CSS background shows in the score and the look, not here.) **Gates 2–6 do not relax with the target.** A score is a page-wide average: with one whole section blanked out, real pages still scored 79–99, so an 80 target on its own would pass a page with a section missing.
+
+**One look per page view.** Open the side-by-side when a view first passes, or when it stops moving, and write two or three sentences in `recon/diffs/<slug>.md`. That is your duty, not something `PASS` checks. The layout ledger and the other render assertions are for diagnosis, not gates: they compare markup, and on pages scoring 99+ the ledger still listed differences on every one. Do not chase points past the target, and do not claim a pass the ledger does not show.
 
 **Build from `recon/spec/`, never from a screenshot alone.** Past runs plateaued at 65–88% because every padding, container width, gap, type size and image crop was guessed from pictures; Step 7 paid for all of them at once. Step 1.5 measures those numbers off the live DOM, Steps 2–3 derive the catalog and tokens from the measurements, Step 5 proves each component numerically conformant before it replicates. Step 7 confirms; it does not construct.
 
@@ -24,16 +30,16 @@ Each stage produces named files the next stage reads, and each has a gate that m
 
 | Stage | Command / activity | Produces | Gate |
 |---|---|---|---|
-| 0 identity & pre-flight | glossary check, `selftest.sh`, `sitemap.py`, one round of questions, Source MCP gate | `recon/project.json`, `pages.json`, `urls-all.json` | `SELFTEST OK`; push contract confirmed |
+| 0 identity & pre-flight | glossary check, `selftest.sh`, `sitemap.py`, one round of questions, Source MCP gate | `recon/project.json`, `pages.json`, `urls-all.json`, `viewports.json` | `SELFTEST OK`; push contract confirmed; screen sizes and targets answered by the user |
 | 1 capture | `nav_capture.sh`, `capture_all.sh 3` | `nav.json`, `footer-nav.json`, `spec/`, `raw/`, `html/`, `render/`, `screens/` | `spec_verify.py` on every page |
-| 1.5 derive | `recon_derive.sh` | `fonts.json`, `tokens.json`, `catalog-proposal.json`, `census.json`, `parity.json._ceiling` | fonts self-hosted or recorded as ceilings; ceiling ≥ target |
+| 1.5 derive | `recon_derive.sh` | `fonts.json`, `tokens.json`, `catalog-proposal.json`, `census.json`, `parity.json._ceiling` | fonts self-hosted or recorded as ceilings; any `TARGET LOWERED` line told to the user |
 | 2 catalog | census + proposal + screenshots → decisions | `components.md`, `catalog.json`, `bands.json` | every entry has Spec lines from `recon/spec/` |
 | 3 tokens | name the histogram; prose rules; preflight resets | `tokens-named.json`, `src/global.css` | no raw values in components; `prose_verify.py` |
 | 4 media | `aria2c` → `exiftool` → `vips` → `create_media` (Source) | `public/media/`, `media.json`, `media-target-ids.json` | uploaded = validated; hero aspects asserted |
 | 4b/4c Source data | menus (entity links), content types | `source-pages.json`, `menus.json`, nodes | menus published and serving |
 | 5 components | one component per band type, navigation first | `src/components/*` | `spec_conform` clean, parity ≥ 90, ≤ 2 nav components |
 | 6 pages | `pagelib.py` + `bands.py` build scripts; regions or per-page chrome | `regions/*.json`, `pages/*.json`, `navmap.json` | `canvas validate`, `path_contract.py` |
-| 7 diff loop | `capture_all.sh --wb`, `measure.sh`, look, diagnose, fix, hash-gated re-diff | `parity.json`, `recon/diffs/*` | six pass gates; stopping rules |
+| 7 diff loop | `diff_pass.sh desktop` until done, then `diff_pass.sh tablet,mobile`; look, diagnose, fix, run it again | `parity.json`, `recon/diffs/*` | `PASS` or `STOP` for every page view |
 | 8 push & report | components via CLI, pages via MCP, MID pass | Source pages live, `SITE_COPY_REPORT.md` | report generated from the ledger |
 
 ---
@@ -104,6 +110,13 @@ If a skill in this table is missing when its step arrives and its content is not
 4. **One round of questions, one `AskUserQuestion` call** (plain text if the tool is unavailable), then wait:
    - **Push contract.** "We are inside a Nebula project{ with regions}. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components only via `canvas push --yes --include-pages false --include-content-templates false` and never run `--include-pages`, `canvas reconcile-media` or `canvas pull` against Source. Pages and media go through Source MCP. Confirm?"
    - **Content types.** List the repeated prefixes from `urls-all.json` with counts and ask which become Drupal content types; one-off pages stay static. Record in `recon/content-types.json`. The editor workflow is the user's call.
+   - **Viewports and match targets.** "Which three screen sizes should I match, and how closely? I finish desktop on every page first, then do tablet and mobile." Options: **desktop 1440 at 99, tablet 768 and mobile 375 at 80 (recommended)** · homepage 99 at desktop, other pages 95, tablet and mobile 80 · 97 at all three (slowest). Say in the question that other sizes or numbers can be typed in, that 100 is treated as "as close as the capture can show", and that missing text, images or sections fail at any target. Then record the answer:
+     ```bash
+     python3 scripts/viewports.py init                                                              # the recommended set
+     python3 scripts/viewports.py init --set desktop=1440x900:95 --page home:desktop=99             # homepage stricter
+     python3 scripts/viewports.py init --set tablet=1024x1366:85 --set mobile=390x844:80            # other sizes
+     ```
+     If the user changes a target later, edit the number in `recon/viewports.json`; finished views that miss the new target are queued again by themselves. A changed size needs the live pages captured again: `scripts/capture_all.sh 3 --bp tablet`. **This question is not optional:** every script stops until `recon/viewports.json` exists, and running `init` without an answer is guessing for the user.
    - **Component library (Canvas).** "Use the Acquia Source Component Library (https://github.com/flavoflav/source-components) as the base? It installs 65 primitives into `src/components` so the work is restyling, not deriving." Record in `recon/component-library.json`.
 5. **Source MCP gate (remote = source).** The Source MCP server's tools are named `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`, `list_entities`, and for Step 4c `create_content_type`, `batch_add_fields_to_content_type`, `batch_create_nodes`; the `mcp__<server>__` prefix is assigned by the harness and varies, so match on the bare name. If they are absent, stop and ask the user to connect the server; do not go past Step 3 without it. **Verify the binding:** `list_entities(entity_type="node", limit=1)` and check `canonicalUrl` matches the site the user is working on; if not, the session is bound to a sibling install and the user must re-auth before any write (re-auth is a harness action you cannot trigger).
 6. **Library install (if yes).** `npx drupal-source-components` in the project root. Verify: `ls src/components | wc -l` reports the library count, `src/global.css` carries the four ramps (white, black, gray, primary). `npm run code:fix && npx canvas validate` must pass as installed. Write `recon/library-index.json` (one entry per component: `machineName`, family, slots, purpose from its `component.yml`) — Step 2 joins the catalog against it. Commit as its own checkpoint. Downstream: catalog entries gain a `Base:` line; tokens are translated onto the library ramps (set `data-theme="light"` first if the site is light; the library ships dark); library components are **restyled in place**, never forked; unused ones are removed before push.
@@ -134,7 +147,7 @@ It applies the capture contract, extracts every header nav root, **hovers each r
 scripts/capture_all.sh 3
 ```
 
-Three `agent-browser` sessions, every page at **1440 desktop and 375 mobile**, each through `scripts/capture.sh`: viewport = target + scrollbar at DPR 1, overlay chrome stripped, animations frozen, carousels pinned, fonts loaded, scroll-through then back to top, `clientWidth` asserted, spec extracted **in the same DOM state** as the screenshot, screenshot cropped to target. Per page it writes `recon/spec/<slug>.<bp>.json` (the structural spec), `recon/raw/<slug>.json` (images, background images, hero poster, root custom properties, copy, band geometry), `recon/html/<slug>.html` (post-hydration DOM for bs4), `recon/render/<slug>.<bp>.json` (render assertions + loaded fonts) and `recon/screens/<bp>/<slug>.png`. It ends by running `spec_verify.py` on every desktop spec; **a partial spec is the most expensive failure in this skill** because nothing downstream can detect it, so a failed gate stops the run. Never re-fetch a page with raw HTTP for analysis: that returns the pre-hydration shell.
+Three `agent-browser` sessions, every page at **every viewport in `recon/viewports.json`** (desktop, then tablet, then mobile), each through `scripts/capture.sh`: scrollbar hidden and viewport = target at DPR 1, chat widgets and overlay chrome stripped, animations frozen, carousels pinned, fonts loaded, scroll-through then back to top, `clientWidth` asserted, spec extracted **in the same DOM state** as the screenshot, screenshot cropped to target. Per page it writes `recon/spec/<slug>.<bp>.json` (the structural spec), `recon/raw/<slug>.json` (images, background images, hero poster, root custom properties, copy, band geometry), `recon/html/<slug>.html` (post-hydration DOM for bs4), `recon/render/<slug>.<bp>.json` (render assertions + loaded fonts) and `recon/screens/<bp>/<slug>.png`. A `PENDING_IMAGES` warning on a live page means its reference has empty frames: capture that page again (`scripts/capture.sh re <slug> <url> <viewport>`) before anything is scored against it. It ends by running `spec_verify.py` on every desktop spec; **a partial spec is the most expensive failure in this skill** because nothing downstream can detect it, so a failed gate stops the run. A build view that fails under parallel load is retried twice, one at a time, and `capture_all.sh` exits 1 if it still fails. Never re-fetch a page with raw HTTP for analysis: that returns the pre-hydration shell.
 
 Tuning capture on a big site (2 vs 3 sessions, `networkidle` vs `load`) is measured with `hyperfine`, not eyeballed. Add `--review` to a `capture.sh` call to also take a DPR-2 capture into `recon/screens/review/` for the eye; it is never fed to the scorer.
 
@@ -146,7 +159,7 @@ Read [references/step-1-structural-spec.md](references/step-1-structural-spec.md
 scripts/recon_derive.sh <home-url>
 ```
 
-It extracts fonts, `@font-face` sources, breakpoints and stylesheets; fetches and self-hosts every font file it can into `public/fonts/` and **records the ones it cannot as known ceilings** in `recon/parity.json` (Typekit, licensed CDN, `local()` only) — tell the user now, not on diff pass four; runs `tokens_histogram.py` (measured tokens with counts), `fingerprint.py` (structural component proposal), `classify.py` (the census, Step 2.0), and `ceiling.sh` on the first page (live captured twice under the identical contract and scored against itself, with the ink polarity pinned for the whole run). Read the console summaries. **A ceiling below PARITY_TARGET means the target is unreachable on this site; say so to the user before anything is built**, and either the bar moves or the capture gets fixed. Verify: every page has both spec files, `vipsheader -f width` on a desktop screenshot prints `1440`. Commit: `wip: site-copy capture`.
+It extracts fonts, `@font-face` sources, breakpoints and stylesheets; fetches and self-hosts every font file it can into `public/fonts/` and **records the ones it cannot as known ceilings** in `recon/parity.json` (Typekit, licensed CDN, `local()` only) — tell the user now, not on diff pass four; runs `tokens_histogram.py` (measured tokens with counts), `fingerprint.py` (structural component proposal), `classify.py` (the census, Step 2.0), and `ceiling.sh` on the first page (live captured twice under the identical contract and scored against itself, with the ink polarity pinned for the whole run). Read the console summaries. **`TARGET LOWERED` means the number the user asked for is unreachable on this site; tell them the number in force before anything is built.** Verify: every page has both spec files, `vipsheader -f width` on a desktop screenshot prints `1440`. Commit: `wip: site-copy capture`.
 
 ---
 
@@ -185,13 +198,14 @@ Write `recon/components.md`, one entry per component, exactly this shape:
 - **Props sketch:** eyebrow, title, body, image, primaryCta, secondaryCta, alignment
 - **Base:** heroSplit (Source Component Library) | new        ← only when the library was installed
 - **Spec (desktop 1440):** section pad 120/0/96/0 · bg #0b1220 · container maxW 1200 · 2-col grid 1fr/1fr gap 64 · h1 type/display (Inter 56/64 w700 #fff) · body type/body-lg mt 24 · cta row gap 16 mt 40 · button pad 12/24 radius 999 bg #0b5fff · image 560×420 fit cover radius 16
+- **Spec (tablet 768):** 2-col grid kept, gap 32 · h1 44/52 · rest as desktop
 - **Spec (mobile 375):** section pad 64/20/64/20 · 1 col gap 32 · h1 36/44 · image full-width 4:3
 - **Notes:** image is decorative when alignment=centered
 ```
 
-The two **Spec** lines are mandatory; every number is read from `recon/spec/<slug>.<bp>.json` at the instance's section index and the type roles are the names given in Step 3. The props sketch is derived from the Spec lines, not written first. **A `Base:` line matches by structure, not look**: a library component with the right slots and skeleton is the base even when its colours and spacing are wrong, because those are fixed in CSS in Step 5.
+The three **Spec** lines are mandatory (tablet may list only what differs from desktop, and says where each layout switches: read the site's media and container queries, because a build that switched at 1024 where live switched at 864 was wrong on nine pages); every number is read from `recon/spec/<slug>.<bp>.json` at the instance's section index and the type roles are the names given in Step 3. The props sketch is derived from the Spec lines, not written first. **A `Base:` line matches by structure, not look**: a library component with the right slots and skeleton is the base even when its colours and spacing are wrong, because those are fixed in CSS in Step 5.
 
-Write the same catalog to `recon/catalog.json`: `{"heroBanner": {"class": "common", "pages": [...], "regions": {"home": [0, 720], ...}}}`. `pages` drives the hash-gated re-diff; `regions` is the y-span per page copied from the instance's `y0/y1` in `catalog-proposal.json`. `name_bands.py` joins dirty bands against it, so it is load-bearing.
+Write the same catalog to `recon/catalog.json`: `{"heroBanner": {"class": "common", "pages": [...], "regions": {"home": [0, 720], ...}}}`. `pages` lists where it is used; `regions` is the y-span per page copied from the instance's `y0/y1` in `catalog-proposal.json`. `name_bands.py` joins dirty bands against it, so it is load-bearing.
 
 On sites with **stable semantic classes** (a Drupal theme, hand-written CSS) `python3 scripts/decompose_signatures.py` gives a second opinion from `recon/html/*.html`; skip it on Tailwind, CSS Modules or styled-components sites where every element has a unique class set. `fingerprint.py` under-resolves on deeply nested CMS markup (5–6 groups for a 16-component site on one run), so on that markup the screenshots do more of the reconciling.
 
@@ -263,13 +277,13 @@ The Canvas CLI's media upload endpoint (`/canvas/api/v0/media/image/upload`) 503
 4. **Convert** with `vips`: `vips copy logo.svg logo.png` (Source rejects SVG), `vips copy hero.webp hero.jpg[Q=85]` (many media:image bundles accept only jpg/png/gif). Re-run exiftool after converting.
 5. **Upload (Source only).** Per validated file: `create_media(bundle:"image", name, filename, metadata:{alt})` → `{target_id, upload_url}`; `curl -X PUT "<upload_url>" -H "Content-Type: application/octet-stream" --data-binary @<file>` → 2xx. Collect 15–20 `create_media` results, then 10-way parallel PUTs. Write `recon/media-target-ids.json` keyed by **both** original URL and local path **after every batch** — tokens expire after ~15 minutes and you must resume without replaying. Spot-check 3–5 MIDs with `list_entities`; uploaded count must equal validated count.
 
-**Videos.** agent-browser already read the resolved `currentSrc` / manifest URL in Step 1 (never point `yt-dlp` at a page URL); `yt-dlp -o 'public/media/video/%(title)s.%(ext)s' '<url>'`; `ffprobe -v quiet -print_json -show_format -show_streams` for the bundle decision; `ffmpeg -ss 1 -i <file> -frames:v 1 <poster>.jpg` only when the page declared no poster. Posters go through the same validate → upload path.
+**Videos.** The capture clips every `<video>` away on both sides, so put the poster or fallback image behind it in the build. agent-browser already read the resolved `currentSrc` / manifest URL in Step 1 (never point `yt-dlp` at a page URL); `yt-dlp -o 'public/media/video/%(title)s.%(ext)s' '<url>'`; `ffprobe -v quiet -print_json -show_format -show_streams` for the bundle decision; `ffmpeg -ss 1 -i <file> -frames:v 1 <poster>.jpg` only when the page declared no poster. Posters go through the same validate → upload path.
 
 ### Where each image form is used (this table is the whole rule)
 
 | Where | Form | Why |
 |---|---|---|
-| `pages/*.json`, `regions/*.json`, `mocks.json` | `{"src": "/media/<role>/<file>", "alt", "width", "height"}` — local path, object form | `canvas validate` rejects a bare MID on an image prop; Workbench serves `public/` |
+| `pages/*.json`, `regions/*.json`, `mocks.json` | `{"src": "/media/<role>/<file>", "alt", "width", "height"}` — local path, object form | `canvas validate` rejects a bare MID on an image prop; Workbench serves `public/` once linked (Step 6.5) |
 | `component.yml` `examples` for image props | a fully-qualified URL at the real aspect (`https://placehold.co/1200x800`) or omitted | Canvas's own lint requires a full URL there; remember Step 5's `examples` rule |
 | Source MCP page/region assembly (Step 8) | **scalar MID integer** (`backgroundImage: 371`) looked up in `recon/media-target-ids.json` | Source resolves it to the full media reference |
 | Node fields (Step 4c) | `{"target_id": <mid>}` | entity reference |
@@ -289,7 +303,7 @@ No `https://` CDN URLs and no `data:` URIs in page or region JSON: `grep -rE '"s
 5. **Publish**: new items are draft auto-saves. `ReadMcpResourceTool(uri="canvas://auto-saves")` → `[{autosave_key, data_hash}]` → one `publish_auto_saves(autosaves=[…])`. If the server reports no resource support, publish from the Drupal UI (Structure → Menus) and note it in the report.
 6. **Persist** `recon/menus.json` (title, uuid, id, children per menu).
 
-Verify before Step 5: every menu item that targets a page in this build is an `entity:` link (zero alias-form links to in-build pages), every top-level item and child is published, and `<source-host>/api/menu_items/main-nav` (the prefix is `/api/` on Canvas, read it from `drupalSettings.canvasData.v0.jsonapiSettings.apiPrefix`) returns a populated linkset.
+Verify before Step 5: every menu item that targets a page in this build is an `entity:` link (zero alias-form links to in-build pages), every top-level item and child is published, and `<source-host>/api/menu_items/main-nav` (the prefix varies by site, `/api/` and `/jsonapi/` have both been seen, so read it from `drupalSettings.canvasData.v0.jsonapiSettings.apiPrefix`) returns a populated linkset.
 
 ---
 
@@ -347,17 +361,20 @@ Render the component in Workbench's component preview with the **same props as a
 python3 scripts/spec_conform.py recon/spec/home.desktop.json recon/spec/<component>.wb.desktop.json --section <i> --tol 2
 ```
 
-Exit 0 → pixel gate. Non-zero → the output **is** the fix list, shallowest first (`MISSING`/`EXTRA`, then `SIZE`, then `BOX`/`TYPE`/`LAYOUT`/`COLOR`); fix the top finding, re-run. Repeat at 375 against the `.mobile.json` spec. An intended deviation from live goes in the catalog entry's Notes so Step 7 does not rediscover it.
+Exit 0 → pixel gate. Non-zero → the output **is** the fix list, shallowest first (`MISSING`/`EXTRA`, then `SIZE`, then `BOX`/`TYPE`/`LAYOUT`/`COLOR`); fix the top finding, re-run. Write the tablet and mobile rules from their Spec lines now, but gate on desktop only; the second pass of Step 7 checks the other sizes. An intended deviation from live goes in the catalog entry's Notes so Step 7 does not rediscover it.
 
 ### Component parity gate (≥ 90, one pass, same scorer)
+
+**One component, one page, desktop.** Gate each component on the one page that shows most of its variants, not on every page that uses it. On a six-agent run each agent re-captured seven to nine whole pages at two widths after every edit; those loops took three to five minutes each and were the slowest thing in the build.
 
 A component bug found in Step 7 has already replicated into every consuming page. Cut the live band with the y-span from `recon/catalog.json`, crop both to the shorter, score with **the** scorer, and run the blank control once so the number means something:
 
 ```bash
-vips crop recon/screens/desktop/home.png /tmp/ref.png 0 <y0> 1440 <h>
+W=$(python3 scripts/viewports.py get desktop width)
+vips crop recon/screens/desktop/home.png /tmp/ref.png 0 <y0> "$W" <h>
 H=$(( $(vipsheader -f height recon/screens/wb/<component>.png) < <h> ? $(vipsheader -f height recon/screens/wb/<component>.png) : <h> ))
-vips crop /tmp/ref.png /tmp/ref-n.png 0 0 1440 "$H"; vips crop recon/screens/wb/<component>.png /tmp/wb-n.png 0 0 1440 "$H"
-vips black /tmp/c.v 1440 "$H" --bands 3 && vips linear /tmp/c.v /tmp/blank.png "0 0 0" "255 255 255"
+vips crop /tmp/ref.png /tmp/ref-n.png 0 0 "$W" "$H"; vips crop recon/screens/wb/<component>.png /tmp/wb-n.png 0 0 "$W" "$H"
+vips black /tmp/c.v "$W" "$H" --bands 3 && vips linear /tmp/c.v /tmp/blank.png "0 0 0" "255 255 255"
 scripts/parity.sh /tmp/ref-n.png /tmp/wb-n.png; scripts/parity.sh /tmp/ref-n.png /tmp/blank.png   # score, floor
 ```
 
@@ -432,42 +449,39 @@ Literal after-the-fact fixes across generated specs use `sd` across `pages/*.jso
 
 The preview harness is not the site; both of these look like *your* build being wrong.
 
-1. **Assets, by content-type and byte count, never status code.** An SPA harness answers 200 for every path: `curl -s -o /dev/null -w '%{content_type} %{size_download}\n' <preview-origin>/media/<real-image>` must print `image/jpeg <bytes>`, not `text/html 757`. Fix the static mount before diffing anything.
-2. **Preview URL pattern.** Read `document.querySelector('iframe').src` in the Workbench tab for one page. If it is a real URL, record its template in `recon/project.json` as `previewUrl` (e.g. `http://localhost:5176/preview/{slug}`) — that is the build side, opened directly. If it is `about:srcdoc`, record the Workbench page URL template and use `--harness`.
+1. **Assets, by content-type and byte count, never status code.** Canvas Workbench 0.15 does not serve `public/`: run `scripts/link_assets.sh` after every `npm install`, then restart Workbench. An SPA harness answers 200 for every path: `curl -s -o /dev/null -w '%{content_type} %{size_download}\n' <preview-origin>/media/<real-image>` must print `image/jpeg <bytes>`, not `text/html 757`. Fix the static mount before diffing anything.
+2. **Preview URL pattern.** Read `document.querySelector('iframe').src` in the Workbench tab for one page. If it is a real URL, record its template in `recon/project.json` as `previewUrl` (e.g. `http://localhost:5176/preview/{slug}`) with `"harness": false` — that is the build side, opened directly. If it is `about:srcdoc`, record the Workbench page URL template with `"harness": true`.
 3. **Harness box model.** Workbench injects `style="padding: 1rem"` on `<main>` (sections measure 1408 instead of 1440). `scripts/flatten_iframe.js` neutralises it at capture time. **An artefact the harness adds is removed in the capture, never compensated for in layout or component code** — that hack would ship to production.
 
 ---
 
 ## Step 7 — Visual diff loop
 
-Machine-first, not machine-only: scripts normalise, score, localise and rank; the model diagnoses root causes, writes fixes, and **looks at the side-by-side every pass**. Read [references/step-7-measurement.md](references/step-7-measurement.md) before the first pass.
+Machine-first, not machine-only: scripts normalise, score, localise and rank; the model diagnoses root causes, writes fixes, and **looks at the side-by-side once per page view**. Read [references/step-7-measurement.md](references/step-7-measurement.md) before the first pass.
 
 ### Before the first pass
 
-The ceiling is already in `recon/parity.json._ceiling` from Step 1.5 (re-run `scripts/ceiling.sh <slug> <live-url> 1440` if the capture contract changed since). Confirm it is above PARITY_TARGET; if the fonts list in `parity.json.knownCeilings` is not empty, set per-page ceilings now for the pages those fonts dominate (stopping rules below) instead of discovering them on pass 30.
+The ceiling is already in `recon/parity.json._ceiling` from Step 1.5 (re-run `scripts/ceiling.sh <slug> <live-url>` if the capture contract changed since). If it printed `TARGET LOWERED`, the user has been told which number is really in force; if the fonts list in `parity.json.knownCeilings` is not empty, set per-page ceilings now for the pages those fonts dominate (stopping rules below) instead of discovering them on pass 30.
 
 ### Capture both sides, in parallel, then measure in batch
 
 ```bash
-scripts/capture_all.sh 3 --wb "$(jq -r .previewUrl recon/project.json)"            # directly openable preview document
-scripts/capture_all.sh 3 --wb "$(jq -r .previewUrl recon/project.json)" --harness  # when the iframe is srcdoc
-for s in $(jq -r '.[].slug' recon/pages.json); do scripts/measure.sh "$s" 1440 <pass>; done
-for s in home <rep1> <rep2>; do scripts/measure.sh "$s" 375 <pass>; done
+scripts/diff_pass.sh desktop          # first pass; repeat after each round of fixes until it prints 0 left
+scripts/diff_pass.sh tablet,mobile    # second pass, only then
+scripts/diff_pass.sh all --all        # once, at the very end: every page at every size
 ```
 
-Land **all** screenshots for the pass first, then run `measure.sh` as one local loop; never interleave screenshot → diff → screenshot. Nav interaction states (each panel open, mobile drawer, scrolled) are captured with `scripts/nav_capture.sh <preview-home-url> wbnav --wb` (writes `recon/screens/wb/_nav-*.png` and `recon/nav.wb.json`, never the live files) and diffed **by eye** against the live `_nav-*.png` into `recon/diffs/_nav.md`; they are functional deltas.
+One command is one pass. It works out which page views still need work (`next_pages.py`), captures only those from the build, scores them four at a time, rebuilds `recon/ui/dashboard.html`, and prints one line per view: `PASS`, `FAIL` with the gates that failed, `STOP` or `PLATEAU`. **A finished view is not captured or scored again** unless its page spec, a component it uses, or a shared file (`global.css`, `src/lib`, chrome) has changed since. It reads `previewUrl` from `recon/project.json`; set `"harness": false` there when that URL is the preview document itself. `--only <slug,slug>` limits it to a page agent's own pages. Give the user the dashboard path after the first pass.
 
-`measure.sh` per page: width assertion → layout ledger (`spec_conform.py --sections-only`, first finding names the cascade) → render assertions (band count, backgrounds, visible images, duplicates, fonts, h1) → **content-rendered check** (`content_check.py`: every text prop in the page spec must appear in the build's rendered text; a variant that never reads its `body` prop rendered a 1584px band with 1384px of content missing and "nothing to score") → crop to the shorter → controls through `parity.sh` with the **ink polarity pinned by `ceiling.sh`** (auto-detect flips between passes when the page mean sits near 128; pinned once, scores stay comparable) → score → odiff **mask only** → `diff_bands.py` + `name_bands.py` → two side-by-sides (a 700px overview and a **full-resolution** one under `recon/screens/review/`) → locked ledger append → **stopping rules**. A pass whose controls fail records nothing.
+Do not run a full pass "to be sure" between fixes. On one 13-page run 25 of 26 page views met the bar on the first scored pass, and everything after it raised the average by 0.17.
 
-**Then build the dashboard, every pass** (in a fleet, the lead only) and give the user the file path. A pass is not finished until this has run:
+Nav interaction states (each panel open, mobile drawer, scrolled) are captured with `scripts/nav_capture.sh <preview-home-url> --wb` (writes `recon/screens/wb/_nav-*.png` and `recon/nav.wb.json`, never the live files) and compared **by eye** with the live `_nav-*.png` into `recon/diffs/_nav.md`; they are functional deltas. Do it once in each pass, and again only when `navigation` or `footer` changed.
 
-```bash
-python3 scripts/build_dashboard.py . --target 97   # PARITY_TARGET → recon/ui/dashboard.html
-```
+`measure.sh` per page view: width assertion → layout ledger (`spec_conform.py --sections-only`, first finding names the cascade) → content, text and image gates → crop to the shorter → controls through `parity.sh` with the **ink polarity pinned by `ceiling.sh`** (auto-detect flips between passes when the page mean sits near 128) → score → odiff **mask only** → `diff_bands.py` + `name_bands.py` → two side-by-sides (a 700px overview and a **full-resolution** one under `recon/screens/review/`) → locked ledger append → verdict. A pass whose controls fail records nothing.
 
 ### Diagnose in this order, nothing else
 
-0. **Look first.** Open `recon/screens/review/<slug>-<bp>-sbs-full.png` and write two or three sentences in `recon/diffs/<slug>.md` saying what you see, band by band: a missing block, a wrong ground, wrong order, a component that rendered none of its text. The image answers *what* is wrong in one glance; the numbers below answer *by how much*. A score alone never closes a page; this read-out is part of the pass gate.
+0. **Look first**, at a view that failed for a reason the verdict line does not already explain. Open `recon/screens/review/<slug>-<bp>-sbs-full.png` and write two or three sentences in `recon/diffs/<slug>.md` saying what you see, band by band: a missing block, a wrong ground, wrong order, a component that rendered none of its text. The image answers *what* is wrong in one glance; the numbers below answer *by how much*. This is the same one look per view as above, taken early; add to the read-out when the view passes.
 1. **Layout ledger** (`recon/layout/<slug>.<bp>.ledger.txt`): clear every section-count and height mismatch, top-most first. A count mismatch is a Step 6 page bug.
 2. **Render assertions and content check** (`…render.txt`, `…content.txt`): a wrong band ground, an invisible image, a duplicated asset, a missing font, a prop that never rendered. Pixels cannot see these.
 3. **Ink check**: `scripts/ink.py <live.png> <wb.png> <x> <y> <w> <h>` on the top dirty band. A mask of edge-outlined glyphs is an offset, not styling; fix the spacing above the element by the printed delta.
@@ -479,20 +493,19 @@ python3 scripts/build_dashboard.py . --target 97   # PARITY_TARGET → recon/ui/
 ### Per pass
 
 1. Apply every functional fix; review with `difft` (`GIT_EXTERNAL_DIFF=difft git diff`) before re-shooting.
-2. `git commit -m "wip: site-copy diff pass <n>" -- <owned paths> && git tag sitecopy-pass-<n>` — pathspec, never `-A` (Step 0.5).
-3. **Hash-gate the re-diff:**
-   ```bash
-   PREV=$(git describe --tags --match 'sitecopy-pass-*' --abbrev=0 HEAD~1); CHANGED=$(git diff --name-only "$PREV" HEAD)
-   echo "$CHANGED" | grep -qE '^src/global\.css|tokens|tailwind|postcss|fonts/|^regions/|^src/layout' && echo FULL   # global blast radius
-   echo "$CHANGED" | grep -oE '^src/components/[^/]+' | sort -u    # else: consuming pages via catalog.json "pages"
-   ```
-   Re-capture and re-measure only pages that consume a changed component; untouched pages keep their ledger scores. Nav states re-capture only when `navigation` or `footer` changed. One full re-diff of everything runs exactly once, as the final verification before Step 8.
-4. A page passes on the six gates above. Otherwise loop.
+2. `git commit -m "wip: site-copy diff pass <n>" -- <owned paths>` — pathspec, never `-A` (Step 0.5).
+3. Run `scripts/diff_pass.sh` again for the same viewport. It decides what to re-check.
+4. In the second pass, **fix by component, not by page**. List the failing views, find the component they share, fix it once. One statistics band that wrapped differently took three pages to 57, 66 and 71 at tablet while the rest of each page looked the same. A low score there usually means one early shift, not a page full of faults. Check each page before accepting it: live cut a figure off on only one of the three, so wrapping was an improvement there and a real difference on the other two.
+5. A second-pass fix can change desktop. The final `all --all` run catches that; if it queues a desktop page, finish it before Step 8.
 
 ### Stopping rules (mechanical — `measure.sh` prints them)
 
-- **Per-page ceiling.** An unobtainable asset (a licensed font with no file, a third-party embed, an unreproducible widget) caps the page. Record it the moment it is known: `jq '.ceilings["<slug>"]={value:<n>,reason:"<why>"}' recon/parity.json`. `measure.sh` prints `STOP` when a score is within 2 points of the page's ceiling; do not run another pass. One run spent 36 passes on a homepage capped by a Typekit font, and recorded the cap in prose after the passes were spent.
+- **Ceilings, and accepted differences.** An unobtainable asset (a licensed font with no file, a third-party embed, an unreproducible widget) caps a page; so does a difference you keep on purpose, such as wrapping a figure that live cuts off. Record it the moment it is known, **for the viewport it affects**: `python3 scripts/ledger.py ceiling <slug>@<width> <score> "<why>"` (`<slug>` alone covers every viewport, so use it only for something like a font). `measure.sh` prints `STOP` when a score is within 2 points of the ceiling and every other gate passes; do not run another pass. Remove or change the ceiling and the view is queued again. Copy or images left out on purpose: `ledger.py skip-text`, `ledger.py skip-images`. A deliberate difference also goes in the report. One run spent 36 passes on a homepage capped by a Typekit font, and recorded the cap in prose after the passes were spent.
 - **Plateau.** Two consecutive passes each improving by less than 0.5 → `PLATEAU`: stop patching, open the full-resolution side-by-side, name the structural cause (missing block, wrong variant, wrong order, unobtainable asset), fix that or set a ceiling, and write the residual to `recon/diffs/<slug>.md`. Passes 10–13 of one page moved 70.20 → 70.23 → 70.20 → 70.23 with nothing telling the agent to stop.
+
+### One independent review, for what scores cannot see
+
+When both passes are done, run **one** review round with fresh agents: behaviour (keyboard, focus, menus, search, links, video) and code on Source. On one run this round found the only two blockers, a search form that dropped the visitor's words and slots that always count as filled on Source, on pages already scoring 99+. Give reviewers the ledger and tell them not to re-measure pixels. After the fixes, check **those fixes**; do not start a second full round. If the site has important widths between the three viewports, give one reviewer those widths by name.
 
 ### Running with a fleet
 
@@ -507,7 +520,7 @@ When more than one agent works the tree, ownership is explicit or work is lost. 
 | page agent `<slug>` | `pages/<slug>.json`, `recon/diffs/<slug>*`, `scripts/build_<slug>.py` |
 | lead | `src/global.css`, `src/layout.jsx`, `recon/bands.json`, `recon/catalog.json`, `recon/BRIEF.md`, `SITE_COPY_REPORT.md` |
 
-Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it writes the finding to `recon/diffs/<slug>.md` **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after) and reports up. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once. **When the lead lands a global fix, it commits and then messages every running agent that scores taken before it are void and must be re-measured.** Capture the build desktop then mobile in one session (as the live reference was), give every agent its own scratch folder and session prefix, and spawn all agents in one message after Steps 0.5–4 are done single-agent.
+Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it writes the finding to `recon/diffs/<slug>.md` **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after) and reports up. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once. **When the lead lands a global fix, it commits and then messages every running agent that scores taken before it are void and must be re-measured.** Give every agent its own scratch folder and session prefix, and spawn all agents in one message after Steps 0.5–4 are done single-agent.
 
 ### Anti-patterns that sink the loop
 
@@ -557,19 +570,19 @@ Run `scripts/build_dashboard.py` once more, so the dashboard matches the final l
 Write `SITE_COPY_REPORT.md`. The pages table is **generated from the ledger**, never hand-assembled:
 
 ```bash
-jq -r 'to_entries[] | select(.key | startswith("_") | not) | [.key, (.value | last.parity), (.value | last.blank), (.value | last.self), (.value | last.heightDeltaPct), (.value | length), (.value | last.knownCeiling // "")] | @tsv' recon/parity.json
+jq -r '.ceilings as $c | to_entries[] | select(.value | type == "array" and length > 0) | select(.key != "knownCeilings") | .key as $k | .value | group_by(.width)[] | [$k, last.width, last.parity, last.target, last.blank, last.self, last.heightDeltaPct, length, (($c["\($k)@\(last.width)"] // $c[$k]).reason // "")] | @tsv' recon/parity.json
 ```
 
-Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; desktop and mobile) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · pages and regions on Source (published, MID pass done, region publish path) · pages below PARITY_TARGET with the reason. If any page is below the bar, the skill is not done; the hash gate means only those pages re-enter Step 7.
+Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · pages and regions on Source (published, MID pass done, region publish path) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
 
 ---
 
 ## Definition of done
 
-- `recon/project.json` written before any authoring; push contract confirmed by the user.
+- `recon/project.json` written before any authoring; push contract, screen sizes and match targets confirmed by the user (`recon/viewports.json`).
 - Git clean, commits at every batch boundary, nothing uncommitted at any sync command.
-- `scripts/selftest.sh` passed; ceiling recorded; every page in `recon/pages.json` has a final ledger entry that passes all six gates; one full re-diff ran last.
-- Every page has a Step 1.5 spec at both breakpoints; every catalog entry has Spec lines read from it; every component passed `spec_conform.py` at 1440 and 375 and the ≥ 90 component gate before it replicated.
+- `scripts/selftest.sh` passed; ceiling recorded; every page in `recon/pages.json` ends `PASS` or `STOP` at every viewport; `diff_pass.sh all --all` ran last, once.
+- Every page has a Step 1.5 spec at every viewport; every catalog entry has Spec lines read from it; every component passed `spec_conform.py` at desktop and the ≥ 90 component gate before it replicated.
 - Runs over 3 pages: `recon/census.json` and `recon/bands.json` exist and the component wave preceded page assembly; chrome families were clustered on measurements; the navigation gate (≤ 2 nav components) and `path_contract.py` pass; every page's `recon/diffs/<slug>.md` carries a written read-out of its full-resolution side-by-side; hand-written prose rules pass `prose_verify.py`.
 - Navigation implements every interaction the live site has; navigation and footer read `main-nav` / `footer-nav` by `menuMachineName`; chrome lives in `regions/` where the project has them.
 - Every component validates clean; all content prop-driven; all design token-driven with every token traceable to `recon/tokens.json`; no content-carrying `examples`.
