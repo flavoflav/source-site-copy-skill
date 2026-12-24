@@ -22,7 +22,9 @@
 #   --prime    this session has not loaded the page at desktop yet. Browsers reuse
 #              a larger cached srcset image, and the live reference was captured
 #              desktop first, so load desktop once before a smaller viewport.
-# Env: OUTDIR / SPECDIR override the output directories (ceiling.sh).
+# Env: OUTDIR / SPECDIR override the output directories (ceiling.sh); the live
+# pacing variables are in live.sh.
+# Exit codes for a live page: 43 off limits, 44 gone (404/410), 75 site refused.
 #
 # WIDTH, the part that silently corrupts everything downstream:
 #   * A visible scrollbar takes width from the page, on scrolling pages only, so
@@ -59,15 +61,21 @@ fi
 
 unwrap () { if head -c1 "$1" | grep -q '"'; then jq -r . "$1" > "$1.tmp" && mv "$1.tmp" "$1"; fi; }
 
+# Every load of the live site is paced, and a refusal stops the run.
+# shellcheck source=/dev/null
+[ "$WB" = 1 ] || . "$HERE/live.sh"
 load () { # <width> <height>
   agent-browser --session "$S" set viewport "$1" "$2" 1 >/dev/null
-  agent-browser --session "$S" open "$URL" >/dev/null
+  if [ "$WB" = 1 ]; then agent-browser --session "$S" open "$URL" >/dev/null
+  else live_open "$S" "$URL" || exit $?
+  fi
   agent-browser --session "$S" wait --load networkidle >/dev/null 2>&1 || true
   if [ "$HARNESS" = 1 ]; then
     sleep 2
     FLAT=$(agent-browser --session "$S" eval --stdin < "$HERE/flatten_iframe.js")
     case "$FLAT" in *flattened*) ;; *) echo "FAIL ${SLUG}.${BP}: flatten returned ${FLAT}"; exit 1;; esac
   fi
+  agent-browser --session "$S" eval --stdin < "$HERE/wake.js" >/dev/null
 }
 load "$W" "$H"
 if [ "$PRIME" = 1 ] && [ "$BP" != desktop ] && agent-browser --session "$S" eval '!!document.querySelector("img[srcset],source[srcset]")' | grep -q true; then
@@ -81,7 +89,9 @@ fi
 FONTS=$(agent-browser --session "$S" eval --stdin <<'EOF2'
 (function(){
   const sb = document.createElement('style');
-  sb.textContent = 'html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important}';
+  sb.textContent = 'html{scrollbar-width:none!important}html::-webkit-scrollbar{display:none!important}'
+    // a light/dark switch that delayed scripts add on some loads and not others
+    + '.dark-light-mode:not(html):not(body){display:none!important}';
   document.head.appendChild(sb);
   document.querySelectorAll(
     '[id*="cookie" i],[class*="cookie" i]:not(a),[id*="consent" i],[class*="consent" i],'+
@@ -93,6 +103,7 @@ FONTS=$(agent-browser --session "$S" eval --stdin <<'EOF2'
   document.head.appendChild(s);
   document.querySelectorAll('[class*="carousel" i] [style*="transform"],[class*="slider" i] [style*="transform"],[class*="swiper" i] [style*="transform"]')
     .forEach(el => el.style.transform = 'none');
+  window.dispatchEvent(new Event('resize')); // carousels re-measure at the final width
   return document.fonts.status;
 })()
 EOF2
@@ -100,6 +111,7 @@ EOF2
 # Scroll-through: fires every IntersectionObserver reveal so nothing is measured
 # at opacity 0, then returns to top so sticky nav is in its default state.
 FONTS=$(agent-browser --session "$S" eval --stdin < "$HERE/scrollthrough.js")
+case "$FONTS" in *SCROLL-BLOCKED*) echo "FAIL ${SLUG}.${BP}: the page would not scroll (smooth-scroll script or modal) - lazy content never loaded"; exit 1;; esac
 case "$FONTS" in *loaded*) ;; *) echo "WARN ${SLUG}.${BP}: document.fonts.status=${FONTS} (want loaded) - FOUT frames read as type deltas";; esac
 case "$FONTS" in *PENDING_IMAGES*) echo "WARN ${SLUG}.${BP}: ${FONTS} - some images never loaded";; esac
 
@@ -112,6 +124,9 @@ if [ "$CW" != "$TARGET" ]; then
   [ "$CW" = "$TARGET" ] || { echo "FAIL ${SLUG}.${BP}: clientWidth ${CW} != ${TARGET}"; exit 1; }
 fi
 
+# The reference is about to be overwritten: unmarked until it is whole again.
+# (Not earlier: a refused load writes nothing and must not cost --resume a view.)
+[ "$WB" = 1 ] || [ -n "${OUTDIR:-}" ] || rm -f "recon/.captured/${SLUG}.${BP}"
 agent-browser --session "$S" eval --stdin < "$HERE/spec_extract.js" > "$SPEC"
 unwrap "$SPEC"
 # Render assertions + loaded font list (Step 7 stage 3b compares wb vs live).
@@ -126,6 +141,9 @@ if [ "$RAW" = 1 ]; then
 fi
 
 SHOT="$OUT/${SLUG}.png"
+# The first full-page shot can leave large off-screen images unpainted: warm up.
+agent-browser --session "$S" screenshot "$SHOT" --full >/dev/null
+sleep 1
 agent-browser --session "$S" screenshot "$SHOT" --full >/dev/null
 SW=$(vipsheader -f width "$SHOT")
 if [ "$SW" != "$TARGET" ]; then
@@ -149,4 +167,6 @@ if [ "$REVIEW" = 1 ]; then
     echo "WARN ${SLUG}.${BP}: DPR-2 review capture failed (session may not support a scale change); use recon/screens/review/*-sbs-full.png from measure.sh instead"
   fi
 fi
+# Marks a finished live reference for capture_all.sh --resume.
+[ "$WB" = 1 ] || [ -n "${OUTDIR:-}" ] || { mkdir -p recon/.captured; touch "recon/.captured/${SLUG}.${BP}"; }
 echo "OK ${SLUG}.${BP}$([ "$WB" = 1 ] && echo ' wb') $(vipsheader -f width "$SHOT")x${SH_H}"

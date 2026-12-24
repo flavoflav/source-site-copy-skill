@@ -7,7 +7,7 @@ Four artifacts come out of this step, all under `recon/`:
 | Artifact | Produced by | Consumed by |
 |---|---|---|
 | `spec/<slug>.<viewport>.json` | `scripts/spec_extract.js` (browser eval) | everything below, Step 5 conformance, Step 7 ledger |
-| `fonts.json` + `fonts/*` + `css/*.css` + `breakpoints.json` | same eval + `aria2c` | Step 3 tokens, Step 5 font self-hosting, Step 7 font parity |
+| `fonts.json` + `fonts/*` + `css/*.css` + `breakpoints.json` | same eval + `fetch_list.py` | Step 3 tokens, Step 5 font self-hosting, Step 7 font parity |
 | `tokens.json` (measured, with usage counts) | `scripts/tokens_histogram.py` | Step 3, Step 5 |
 | `catalog-proposal.json` | `scripts/fingerprint.py` | Step 2 (replaces the class-name signature pass) |
 
@@ -21,10 +21,14 @@ here so the reasoning next to each one survives.
 | Script | Role |
 |---|---|
 | `selftest.sh` | **Run once at Step 0.5.** Lints every script and proves the scorer on known-answer images. |
-| `sitemap.py` | Step 1b page discovery from `sitemap.xml` (falls back to `nav.json`); writes `pages.json` with capture groups and `urls-all.json` for content-type candidates. |
+| `sitemap.py` | Step 1b page discovery from the sitemaps, one language per run (falls back to `nav.json`); writes `pages.json` with capture groups and `urls-all.json` for content-type candidates. Keeps files it did not write. |
 | `nav_capture.sh` + `nav_extract.js` | Step 1a: main + footer navigation, hover-opened panels, sticky and mobile states → `nav.json`, `footer-nav.json`, `_nav-*.png`. |
 | `capture.sh` | **The capture contract, executable.** Both sides of every diff run this (`--wb` / `--harness` for the build side). |
-| `capture_all.sh` | Runs `capture.sh` for every page in `pages.json`, every viewport, N parallel sessions, then the completeness gate. Failed build views are retried one at a time. |
+| `capture_all.sh` | Runs `capture.sh` for every page in `pages.json`, every viewport, then the completeness gate. Live: 1 paced session, `--resume` after a stop. Build: 3 parallel sessions; failed views are retried one at a time. |
+| `live.sh` | Sourced by every script that loads a live page: spacing, stop on refusal, cooldown. Exits 43 off limits, 44 gone, 75 refused. |
+| `fetch_list.py` | Paced, resumable downloads from the live site (fonts, media). |
+| `keep.py` | Keeps supplied or hand-edited recon files when `nav_capture.sh` or `sitemap.py` would overwrite them. |
+| `wake.js` | Fires the pointer movement that delayed-JavaScript plugins (WP Rocket) wait for, so carousels and widgets start before capture. |
 | `link_assets.sh` | Links `public/{media,fonts}` into Canvas Workbench's publicDir, which 0.15 needs (Step 6.5). Local preview only. |
 | `recon_derive.sh` | **Step 1.5 in one command**: fonts/breakpoints/stylesheets, self-hosted fonts + known ceilings, `tokens_histogram`, `fingerprint`, `classify`, `ceiling`. |
 | `classify.py` | **Step 2.0 census.** Chrome families clustered on measured header/footer height, band census across pages, renders-nothing list, `<picture>` hero sources → `recon/census.json`. |
@@ -70,7 +74,7 @@ not the build. **Both sides run the same script:**
 scripts/capture.sh live-d <slug> <live-url>    desktop              # live reference
 scripts/capture.sh wb-d   <slug> <preview-url> desktop --wb         # build: directly openable preview document
 scripts/capture.sh wb-d   <slug> <workbench-url> desktop --harness  # build: page inside a harness iframe (Workbench)
-scripts/capture_all.sh 3                                            # every page in pages.json, every viewport, 3 sessions
+scripts/capture_all.sh                                              # every page in pages.json, every viewport, 1 paced session
 ```
 
 `--wb` and `--harness` write to `recon/screens/wb{,-<viewport>}/` and `recon/spec/<slug>.wb.<bp>.json`; they never touch the live reference. Both sides also write `recon/render/` (render assertions and loaded fonts) for Step 7 stage 3b.
@@ -158,7 +162,7 @@ Run it for every page at every viewport through the driver, never by hand
 assertion, which is exactly the drift the script exists to prevent):
 
 ```bash
-scripts/capture_all.sh 3      # 3 parallel sessions; ends with spec_verify.py on every page
+scripts/capture_all.sh        # 1 paced session; ends with spec_verify.py on every page
 ```
 
 Every page is captured at every viewport, specs and screenshots. The responsive *structure* (stacking order, column collapse, hidden elements) is what stops the builder from guessing breakpoints.
@@ -172,7 +176,7 @@ Same session, one more eval. Fonts are the single most common permanent ceiling 
 > **Ships as [`scripts/css_extract.js`](../scripts/css_extract.js).**
 
 Returns every loaded font family/weight, every `@font-face` src URL (resolved
-absolute so `aria2c` can fetch them), the media-query breakpoints ranked by rule
+absolute so `fetch_list.py` can fetch them), the media-query breakpoints ranked by rule
 count, and the compiled stylesheets. Cross-origin sheets that cannot be read are
 listed separately rather than silently skipped.
 
@@ -185,9 +189,9 @@ agent-browser --session live-d eval --stdin < scripts/css_extract.js > /tmp/css.
 jq '{fonts, faces}'   /tmp/css.json > recon/fonts.json
 jq '.media'           /tmp/css.json > recon/breakpoints.json
 jq -r '.cssText'      /tmp/css.json > recon/css/inline-and-same-origin.css
-# Cross-origin sheets can't be read from JS — fetch them, plus every @font-face file, in one aria2c run.
+# Cross-origin sheets can't be read from JS — fetch them, plus every @font-face file, in one paced run.
 { jq -r '.crossOrigin[]' /tmp/css.json; jq -r '.faces[].urls[]' /tmp/css.json; } | sort -u > recon/css-urls.txt
-aria2c -j 8 -d recon/css -i recon/css-urls.txt --max-tries=3 --auto-file-renaming=false
+python3 scripts/fetch_list.py recon/css-urls.txt -d recon/css
 # Move the font binaries where the Workbench can serve them; record what actually landed.
 mkdir -p public/fonts && find recon/css -type f \( -name '*.woff2' -o -name '*.woff' -o -name '*.ttf' -o -name '*.otf' \) -exec mv {} public/fonts/ \;
 ls public/fonts > recon/fonts-downloaded.txt

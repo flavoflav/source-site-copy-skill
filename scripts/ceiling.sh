@@ -12,8 +12,8 @@ BP=$(python3 scripts/viewports.py name "$W") || exit 1
 P=$(basename "$PWD" | tr -cd 'A-Za-z0-9')  # browser sessions are global to the machine: name them per project
 T=$(mktemp -d "${TMPDIR:-/tmp}/ceil.XXXXXX"); trap 'rm -rf "$T"' EXIT
 
-OUTDIR="$T/A" SPECDIR="$T/A" ./scripts/capture.sh "$P-ceilA" "$slug" "$url" "$BP" --no-raw >/dev/null
-OUTDIR="$T/B" SPECDIR="$T/B" ./scripts/capture.sh "$P-ceilB" "$slug" "$url" "$BP" --no-raw >/dev/null
+OUTDIR="$T/A" SPECDIR="$T/A" ./scripts/capture.sh "$P-ceilA" "$slug" "$url" "$BP" --no-raw >/dev/null || exit $?
+OUTDIR="$T/B" SPECDIR="$T/B" ./scripts/capture.sh "$P-ceilB" "$slug" "$url" "$BP" --no-raw >/dev/null || exit $?
 agent-browser --session "$P-ceilA" close >/dev/null 2>&1 || true
 agent-browser --session "$P-ceilB" close >/dev/null 2>&1 || true
 

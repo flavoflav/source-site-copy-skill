@@ -114,7 +114,7 @@ Do this in **two stages** (full scripts in [content-type-migration.md](content-t
 - `inlineImages` (all `<img>` inside the body for follow-up upload if you want them on Source too)
 - `category` (breadcrumb or section label from the index page)
 
-The bs4 stage writes each post to `./recon/<bundle>/raw/<slug>.json`. Run the browser dump concurrently across multiple sessions — the index alone has all the URLs to walk — then run the single bs4 pass over the dumped HTML.
+The bs4 stage writes each post to `./recon/<bundle>/raw/<slug>.json`. Run the browser dump one page at a time with a delay (it is the longest crawl of the live site in this skill) — the index alone has all the URLs to walk — then run the single bs4 pass over the dumped HTML.
 
 The full two-stage pipeline (browser dump + the BeautifulSoup extractor with the subtitle/hero/body/author heuristics) is in [content-type-migration.md](content-type-migration.md#scrape-pipeline).
 

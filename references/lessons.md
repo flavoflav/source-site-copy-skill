@@ -9,6 +9,37 @@ it renders as Open Sans) was propagated into three agent briefs as a rule; the
 body genuinely rendered at Calibri 11pt, stripping it cost 30 parity points and
 a +7.5% height error, and an agent caught it only by measuring.
 
+## Live site
+
+- `[rule]` **Pace every live request; stop at the first refusal.** 5 parallel
+  requests against a WordPress site with Wordfence got the IP dropped for the
+  rest of the session. `live.sh`, `fetch_list.py` and `sitemap.py` enforce it.
+- `[rule]` **A sitemap URL is not proof of a page.** The same site listed 156
+  event URLs; the ones opened returned 404 because events link to external
+  sites. `sitemap.py` samples each group before a detail page is planned.
+- `[observed — verify]` **`content-visibility: auto` sections measure 0px**
+  until scrolled near (WP Rocket lazy render), and the page grows as they wake, so
+  a scroll pass planned from the first height stops short and the lower sections
+  stay at 0. `scrollthrough.js` uncovers them and re-reads the height.
+
+## Capture
+
+Each of these made a live page differ from itself or from its spec. Both sides
+get the same treatment, so the build has to show the resting state.
+
+- `[rule]` **Carousels are held on the first slide** (Splide and slick), after a
+  `resize` event so they measure the final width. Build the first slide as the
+  visible one.
+- `[rule]` **A page that will not scroll fails the capture** (`SCROLL-BLOCKED`).
+  A smooth-scroll script or modal is holding it, so lazy sections never loaded.
+- `[observed — verify]` **The first full-page screenshot can leave large
+  off-screen images unpainted.** `capture.sh` shoots twice and keeps the second.
+- `[observed — verify]` **Number counters run for about a second** once scrolled
+  into view; `scrollthrough.js` waits them out.
+- `[observed — verify]` **A light/dark switch added by delayed scripts** appears
+  on some loads only. `.dark-light-mode` is hidden; add the site's own class if it
+  differs, and ask before dropping dark mode from the copy.
+
 ## Measurement
 
 - `[rule]` **Build from measurements, not pictures.** The 65–88% plateau was a

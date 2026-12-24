@@ -116,7 +116,7 @@ Two skills + their underlying CLIs make the skill dramatically faster and more r
 
 The skill's primary browser-automation driver. Used in Step 1 (capture) and Step 7 (visual diff loop) for navigating the live site, taking full-page screenshots at desktop, tablet and mobile widthsfull-page screenshots at desktop and mobile widths, extracting computed styles, capturing navigation interaction states, and running pixel-diffs between the Workbench build and live.
 
-This is the **preferred** browser automation tool for `site-copy` — not the Claude in Chrome extension. The daemon-backed CLI is faster across multi-step workflows because the browser stays open between commands, and it parallelizes cleanly (three `--session` browsers in parallel cuts capture time by ~60% on a 10-page site).
+This is the **preferred** browser automation tool for `site-copy` — not the Claude in Chrome extension. The daemon-backed CLI is faster across multi-step workflows because the browser stays open between commands, and build-side captures parallelize cleanly (three `--session` browsers in parallel cuts capture time by ~60% on a 10-page site). The live site gets one paced session.
 
 Without `agent-browser`, the capture step degrades sharply — the skill falls back to less reliable scraping methods that miss megamenu hover states, sticky-scroll transitions, and mobile drawer content.
 
@@ -128,7 +128,7 @@ A curated toolbox of fast, structured CLI replacements for common Unix defaults.
 |------|----------|------|
 | **`htmlq`** | One-line CSS-selector extraction from captured HTML (link lists, quick checks) | Steps 1–2 |
 | **`bs4`** (beautifulsoup4) | Structural decomposition signatures; content-field extraction for content types | Steps 2, 4c |
-| **`aria2c`** | Parallel download of every media asset and content-type hero (never a curl loop) | Steps 4, 4c |
+| **`aria2c`** | Parallel downloads from hosts you control; live-site downloads go through `scripts/fetch_list.py`, which hands them to `aria2c` only under `SITECOPY_FAST=1` | Steps 4, 4c |
 | **`exiftool`** | Pre-upload validation: real format + dimensions, catches HTML-error-page downloads | Steps 4, 4c |
 | **`vips`** | Image conversion, resizing, format swaps — **especially SVG → PNG** since Source rejects `image/svg+xml`, and webp/avif → jpg for restricted media bundles | Steps 4, 4c |
 | **`yt-dlp`** + **`ffmpeg`**/`ffprobe` | Video download (URL discovered by agent-browser), bundle metadata, poster extraction | Step 4 |

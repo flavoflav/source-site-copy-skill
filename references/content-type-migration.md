@@ -70,7 +70,7 @@ Run this in **two stages**, and keep them separate — it is the difference betw
 // scripts/dump-<bundle>-html.mjs — render each URL, resolve URLs, stamp rendered
 // image dimensions, and write the article HTML. NO field extraction here.
 import { chromium } from 'playwright';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 const OUT = `recon/${process.env.BUNDLE || 'blog'}/html`;   // one dump dir per bundle
 mkdirSync(OUT, { recursive: true });
@@ -79,7 +79,8 @@ async function dump(browser, url) {
   const slug = url.replace(/\/$/, '').split('/').pop();
   const page = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
   try {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    if (res && !res.ok()) return { slug, ok: false, status: res.status(), error: `HTTP ${res.status()}` };
     await page.waitForLoadState('load', { timeout: 60000 }).catch(() => {});
     // Force lazy images to load + scroll the page so body imgs paint.
     await page.evaluate(() => {
@@ -120,19 +121,21 @@ async function dump(browser, url) {
 
 const urls = process.argv.slice(2);
 const browser = await chromium.launch({ headless: true });
-const CONC = 3;
-let inflight = 0, cursor = 0;
-await new Promise((resolve) => {
-  function next() {
-    if (cursor >= urls.length && inflight === 0) return resolve();
-    while (inflight < CONC && cursor < urls.length) {
-      const u = urls[cursor++];
-      inflight++;
-      dump(browser, u).then((r) => console.log(r.ok ? 'OK' : 'ERR', r.slug, r.error || '')).finally(() => { inflight--; next(); });
-    }
+// One page at a time, 5 s apart: this walks every node on the live site, and a
+// faster crawl gets the IP blocked. Dumped pages are skipped, so a re-run resumes.
+const DELAY = Number(process.env.LIVE_DELAY ?? 5) * 1000;
+let misses = 0;
+for (const u of urls) {
+  if (existsSync(`${OUT}/${u.replace(/\/$/, '').split('/').pop()}.html`)) continue;
+  const r = await dump(browser, u);
+  console.log(r.ok ? 'OK' : 'ERR', r.slug, r.error || '');
+  misses = r.ok || [404, 410].includes(r.status) ? 0 : misses + 1;
+  if ([429, 503].includes(r.status) || misses >= 3) {
+    console.error('STOP: the live site is refusing requests. Wait, then re-run to resume.');
+    process.exitCode = 75; break;
   }
-  next();
-});
+  await new Promise((ok) => setTimeout(ok, DELAY));
+}
 await browser.close();
 ```
 
@@ -158,7 +161,7 @@ Run: `python3 scripts/extract_blog.py <bundle>`. Output is one `recon/<bundle>/r
 
 `media:image` accepts only **jpg/png/gif** on most Source installs — convert webp/avif at download time. For Contentful CDNs, append `?fm=jpg&w=1600&q=85` so the CDN converts for you. For other CDNs, request `Accept: image/jpeg` or convert locally with `vips` (per `local-power-tools` — not sharp/ffmpeg).
 
-Download all heroes in one parallel `aria2c` run — never a serial fetch/curl loop. Build the input file from the extracted JSON, fetch, then validate the whole directory with one `exiftool` batch:
+Download all heroes in one paced, resumable `fetch_list.py` run. Build the input file from the extracted JSON, fetch, then validate the whole directory with one `exiftool` batch:
 
 ```bash
 # Input file: URL line + out= line per hero. CDNs that take a format param can
@@ -177,8 +180,7 @@ for f in sorted(pathlib.Path('recon/<bundle>/raw').glob('*.json')):
         src = urlunsplit(u._replace(query=urlencode(q)))
     print(src); print(f"  out={d['slug']}.jpg")
 PY
-aria2c -j 12 -d public/media/blog/hero -i /tmp/hero-urls.txt --max-tries=3 --retry-wait=2 \
-  --user-agent='Mozilla/5.0'
+python3 scripts/fetch_list.py /tmp/hero-urls.txt -d public/media/blog/hero
 
 # Validate the real format before upload; convert anything that isn't actually jpg.
 exiftool -FileType -ImageWidth -ImageHeight -T public/media/blog/hero/*.jpg
@@ -189,7 +191,7 @@ done
 
 A `FileType` of `HTML`/`TXT` is a failed download hiding behind a `.jpg` extension — re-fetch or log it; never upload it.
 
-Then in your conversation, batch the `create_media` MCP calls (10–15 in parallel), capture each returned `{mid, upload_url}`, and PUT the bytes 10-way parallel (uploads are PUTs, so this stays `curl` — `aria2c` is download-only):
+Then in your conversation, batch the `create_media` MCP calls (10–15 in parallel), capture each returned `{mid, upload_url}`, and PUT the bytes 10-way parallel (uploads go to Source, not the live site, so parallel is fine):
 
 ```bash
 # /tmp/blog-uploads.tsv: mid<TAB>slug<TAB>upload_url per line

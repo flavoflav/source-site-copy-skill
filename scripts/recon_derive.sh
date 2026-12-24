@@ -2,7 +2,7 @@
 # scripts/recon_derive.sh <home-url> [session=<project>-cap1]
 #
 # Step 1.5 in one command, run once after capture_all.sh has landed every page:
-#   fonts + @font-face sources + breakpoints + stylesheets  (css_extract.js, aria2c)
+#   fonts + @font-face sources + breakpoints + stylesheets  (css_extract.js, fetch_list.py)
 #   self-host every fetchable font; list the unfetchable ones as known ceilings
 #   tokens_histogram.py  -> recon/tokens.json (measured, with counts)
 #   fingerprint.py       -> recon/catalog-proposal.json
@@ -20,7 +20,9 @@ unwrap () { if head -c1 "$1" | grep -q '"'; then jq -r . "$1" > "$1.tmp" && mv "
 
 echo "== fonts, breakpoints, stylesheets"
 agent-browser --session "$S" set viewport 1455 900 1 >/dev/null
-agent-browser --session "$S" open "$URL" >/dev/null
+# shellcheck source=/dev/null
+. "$HERE/live.sh"
+live_open "$S" "$URL" || exit $?
 agent-browser --session "$S" wait --load networkidle >/dev/null 2>&1 || true
 agent-browser --session "$S" eval --stdin < "$HERE/css_extract.js" > recon/css-raw.json
 unwrap recon/css-raw.json
@@ -29,7 +31,7 @@ jq '.media' recon/css-raw.json > recon/breakpoints.json
 jq -r '.cssText' recon/css-raw.json > recon/css/inline-and-same-origin.css
 { jq -r '.crossOrigin[]? // empty' recon/css-raw.json; jq -r '.faces[].urls[]? // empty' recon/css-raw.json; } | grep -E '^https?://' | sort -u > recon/css-urls.txt || true
 if [ -s recon/css-urls.txt ]; then
-  aria2c -j 8 -d recon/css -i recon/css-urls.txt --max-tries=3 --auto-file-renaming=false --quiet || echo "  WARN: some css/font URLs failed (see above)"
+  python3 "$HERE/fetch_list.py" recon/css-urls.txt -d recon/css || echo "  WARN: some css/font URLs failed (see above)"
 fi
 find recon/css -type f \( -name '*.woff2' -o -name '*.woff' -o -name '*.ttf' -o -name '*.otf' \) -exec mv -f {} public/fonts/ \;
 ls public/fonts > recon/fonts-downloaded.txt
