@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sitemap.py <site-url> [--cap 12] [--all] [--groups 3] [--locale xx|all] [--force] [--no-check]
+"""sitemap.py <site-url> [--cap 12] [--all] [--groups 3] [--locale xx|all] [--force] [--no-check] [--out DIR]
 
 Step 1b page discovery. Reads the sitemaps named in /robots.txt, then the usual
 sitemap paths, FIRST - a handful of requests list every URL, which is what
@@ -117,8 +117,9 @@ def prefix_of(parts):
     """Parent path, without date folders (/blog/2026/12/x -> blog)."""
     return '/'.join(s for s in parts[:-1] if not s.isdigit()) or '(top)'
 
-def write(name, data, force):
-    place(f'recon/{name}.json', json.dumps(data, indent=1, ensure_ascii=False) + '\n', 'sitemap', force)
+def write(name, data, force, out='recon'):
+    Path(out).mkdir(parents=True, exist_ok=True)
+    place(f'{out}/{name}.json', json.dumps(data, indent=1, ensure_ascii=False) + '\n', 'sitemap', force)
 
 def status(u):
     """HTTP status after redirects; 404 too when a deep page lands on the home page. None: no answer."""
@@ -140,6 +141,7 @@ def main():
     ap.add_argument('site'); ap.add_argument('--cap', type=int, default=12); ap.add_argument('--all', action='store_true')
     ap.add_argument('--groups', type=int, default=3); ap.add_argument('--locale'); ap.add_argument('--force', action='store_true')
     ap.add_argument('--no-check', action='store_true')
+    ap.add_argument('--out', default='recon', help='folder for urls-all.json and pages.json; use one per extra language')
     o = ap.parse_args()
     site = o.site.rstrip('/') + '/'
     Path('recon').mkdir(exist_ok=True)
@@ -179,7 +181,7 @@ def main():
     for u in urls: by_prefix[prefix_of(path(u))].append(u)
     write('urls-all', {'source': source, 'language': want or 'default', 'count': len(urls), 'byPrefix': by_prefix,
                        'bySitemap': dict(Counter(origin[u] for u in urls)),
-                       'otherLanguages': {k: n for k, n in found.items() if want != 'all' and k != (want or 'default')}}, o.force)
+                       'otherLanguages': {k: n for k, n in found.items() if want != 'all' and k != (want or 'default')}}, o.force, o.out)
 
     # Visual-clone set: home + top-level pages first, then one representative per
     # repeated prefix (the bundle candidates), capped. Groups feed capture_all.sh.
@@ -209,7 +211,7 @@ def main():
             if hit: picked.append(hit) if hit not in picked else None
             else: print(f'  NO DETAIL PAGES? /{k}/: {len(sample)} of {len(sample)} sampled URLs are dead ({len(v)} in the sitemap). Model it as data; do not build a detail page before checking.')
         if dead: print('  dead, not picked: ' + ', '.join(dead))
-    write('pages', [{'slug': slug(u), 'url': u, 'title': slug(u).replace('-', ' ').title(), 'group': (i % o.groups) + 1} for i, u in enumerate(picked)], o.force)
+    write('pages', [{'slug': slug(u), 'url': u, 'title': slug(u).replace('-', ' ').title(), 'group': (i % o.groups) + 1} for i, u in enumerate(picked)], o.force, o.out)
 
     print(f'{source}: {len(urls)} urls, language {want or "default"}; {len(picked)} pages picked')
     if want != 'all' and len(found) > 1: print('  left out: ' + ', '.join(f'{k} {n}' for k, n in found.items() if k != (want or 'default')))

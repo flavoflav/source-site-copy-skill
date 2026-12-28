@@ -326,6 +326,21 @@ None of these shows in Workbench. Check the first five before the first push.
 - `[observed — verify]` **Parallel page writes deadlock the database.** One page
   at a time; menu items and nodes were fine in batches.
 
+## Translations
+
+Full detail and code: [translation.md](translation.md). From one English →
+French run.
+
+- `[rule]` **Ask which languages before building.** Retrofitting `t()`, links,
+  dates and the fetch parameter meant editing 26 components.
+- `[rule]` **Finish the original, then translate.** A translation update changes
+  text only, not the text format.
+- `[rule]` **Never submit `∅`.** The form saves the literal symbol.
+- `[observed — verify]` **JSON:API needs `langCode` and `includeFallback`**;
+  the `/fr/` path alone returned English.
+- `[observed — verify]` **Taxonomy translation screens returned 503.** Term
+  names went into the components' dictionary.
+
 ## Running with a fleet
 
 - `[rule]` **Never `git add -A` with more than one agent on the tree.** The

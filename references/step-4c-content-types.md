@@ -41,6 +41,8 @@ Capture the user's answer in `./recon/content-types.json` as the source of truth
 
 ## The workflow (per content type)
 
+Multilingual site (`recon/languages.json`): every bundle's content is also translated (Step 4d, [translation.md](translation.md)), and its component fetches in the page's language.
+
 For every entry in `recon/content-types.json`, run this loop. Steps 1–3 are setup-once; steps 4–6 are per-node.
 
 ### 1. Analyze the page structure → field list

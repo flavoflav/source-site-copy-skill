@@ -188,6 +188,8 @@ Four checks that take seconds and prevent the most expensive failure modes:
 
 If any check fails, the skill stops and asks.
 
+**Languages come first.** The skill asks whether the site is multilingual and, if so, which languages are used. For a multilingual site it translates the incoming content as part of the migration (using the live site's own translation where there is one, if you choose), builds components that follow the page's language, and loads the translations into Source's translation forms. See `references/translation.md`.
+
 ### Step 1 — Capture
 
 For each page reachable from the primary navigation (capped at 12), `agent-browser` captures everything needed in one pass: images and natural dimensions, hero `<video>` posters as fallback, computed styles for tokens, content text, and navigation structure. Every page gets a full-page screenshot at all three sizes (default 1440, 768 and 375px).Full-page screenshot at 1440px desktop, plus 375px mobile for the homepage and 2–3 representative pages.

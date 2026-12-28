@@ -30,13 +30,14 @@ Each stage produces named files the next stage reads, and each has a gate that m
 
 | Stage | Command / activity | Produces | Gate |
 |---|---|---|---|
-| 0 identity & pre-flight | glossary check, `selftest.sh`, `sitemap.py`, one round of questions, Source MCP gate | `recon/project.json`, `pages.json`, `urls-all.json`, `viewports.json` | `SELFTEST OK`; push contract confirmed; screen sizes and targets answered by the user |
+| 0 identity & pre-flight | glossary check, `selftest.sh`, language questions, `sitemap.py`, one round of questions, Source MCP gate | `recon/project.json`, `languages.json`, `pages.json`, `urls-all.json`, `viewports.json` | `SELFTEST OK`; languages, push contract, screen sizes and targets answered by the user |
 | 1 capture | `nav_capture.sh`, `capture_all.sh` | `nav.json`, `footer-nav.json`, `spec/`, `raw/`, `html/`, `render/`, `screens/` | `spec_verify.py` on every page |
 | 1.5 derive | `recon_derive.sh` | `fonts.json`, `tokens.json`, `catalog-proposal.json`, `census.json`, `parity.json._ceiling` | fonts self-hosted or recorded as ceilings; any `TARGET LOWERED` line told to the user |
 | 2 catalog | census + proposal + screenshots → decisions | `components.md`, `catalog.json`, `bands.json` | every entry has Spec lines from `recon/spec/` |
 | 3 tokens | name the histogram; prose rules; preflight resets | `tokens-named.json`, `src/global.css` | no raw values in components; `prose_verify.py` |
 | 4 media | `fetch_list.py` → `exiftool` → `vips` → `create_media` (Source) | `public/media/`, `media.json`, `media-target-ids.json` | uploaded = validated; hero aspects asserted |
 | 4b/4c Source data | menus (entity links), content types | `source-pages.json`, `menus.json`, nodes | menus published and serving |
+| 4d translate *(multilingual)* | translate incoming content, load node, media and menu translations | `recon/i18n/<code>/tm.json` | dry run shows nothing missing; `i18n_check.py` passes |
 | 5 components | one component per band type, navigation first | `src/components/*` | `spec_conform` clean, parity ≥ 90, ≤ 2 nav components |
 | 6 pages | `pagelib.py` + `bands.py` build scripts; regions or per-page chrome | `regions/*.json`, `pages/*.json`, `navmap.json` | `canvas validate`, `path_contract.py` |
 | 7 diff loop | `diff_pass.sh desktop` until done, then `diff_pass.sh tablet,mobile`; look, diagnose, fix, run it again | `parity.json`, `recon/diffs/*` | `PASS` or `STOP` for every page view |
@@ -87,6 +88,7 @@ Everything else loads at the step that first needs it. A resumed run does not re
 | Step 3 | `canvas-styling-conventions` | token vocabulary |
 | Step 4b | `canvas-navigation-components`; `acquia-source-navigation-menus` (Source only) | nav data patterns; menu creation via MCP |
 | Step 4c | `canvas-content-templates` + `references/step-4c-content-types.md` + `references/content-type-migration.md` | only if the user opted into content types |
+| Steps 4d, 5, 8 *(multilingual)* | `references/translation.md` | translating the content, language-aware components, loading and checking translations |
 | Step 5 | `canvas-component-definition`, `canvas-component-metadata`, `canvas-component-composability`, `canvas-component-utils`, `canvas-data-fetching`, `canvas-workbench`, `canvas-source-lessons-learned`; `nebula-component-creation`, `nebula-component-validation` (this directory's conventions) | the Canvas component contract; cross-project error reference |
 | Step 6 | `canvas-page-definition`, `canvas-regions`; `acquia-source-canvas-pages` (Source; if not installed, Step 8's MCP contract below is self-contained — proceed); `nebula-workbench-pages`, `nebula-node-page-scaffold` (this directory's conventions) | page and region specs |
 | Step 7 | `references/step-7-measurement.md`; `nebula-visual-verification` (optional) | the measurement pipeline |
@@ -106,8 +108,13 @@ If a skill in this table is missing when its step arrives and its content is not
 0. **Scripts and self-test.** Copy the skill's `scripts/` folder into the project's `scripts/` and run `scripts/selftest.sh`. It lints every script and scores three known-answer images through `parity.sh` (blank ≈ 0, self = 100, shifted in between, alpha-safe). It must print `SELFTEST OK`; if it lists a missing tool, install it before Step 1. Never retype scripts from a listing.
 1. **Git baseline.** `git status` clean, or ask the user to commit or stash. Authoring on top of uncommitted work loses it at the next sync command.
 2. **Commit checkpoints, by pathspec.** After each batch: `git commit -m "wip: site-copy <stage>" -- <paths you own>`. **Never `git add -A` or a bare `git commit` when more than one agent works the tree**: the index is shared, so it sweeps other agents' in-flight edits into the wrong commit (three times on one run; one instance cost 8.6 points and 5.6% of page height). Git is the only recovery path from a destructive `canvas pull`, so commit often, but only what you own (ownership table in Step 7).
-3. **Page inventory, before the questions.** `python3 scripts/sitemap.py <url>` reads the sitemaps named in `robots.txt` (then the usual sitemap paths) and writes `recon/urls-all.json` grouped by parent path, with the source sitemap of each group printed, plus a capped `recon/pages.json`. It requests each picked page once and leaves out dead ones (`--no-check` skips this); `NO DETAIL PAGES?` means every sampled URL in a group is dead, so model that content as data and raise it in the content-type question. It covers one language per run, taken from the URL (`/en/` keeps English only); `--locale xx` or `--locale all` overrides. **A `pages.json` or `urls-all.json` it did not write, or that was edited since, is kept**: the new result goes to `*.sitemap.json` beside it, and `--force` replaces it after a backup. Repeated prefixes (`/blog/…` ×17) are the content-type candidates. If there is no sitemap it falls back to `recon/nav.json`, so run it again after Step 1a.
-4. **One round of questions, one `AskUserQuestion` call** (plain text if the tool is unavailable), then wait:
+3. **Languages, asked first.** `python3 scripts/languages.py detect <url>` prints what the home page declares (`<html lang>` and `hreflang`). It is a hint, not the answer. Ask in two steps, because the second depends on the first, and wait each time:
+   - **"Is this site multilingual? Should the copy on Source be in more than one language?"** Say what `detect` found.
+   - If yes: **"Which languages are used?"** Offer the detected ones (several can be picked; others can be typed). Ask which is the **primary** (built first, and Source's default language) and, for each other language the live site publishes, where its text should come from: **the live site's own version where a page has one, translating the rest** (recommended), or **translate everything from the primary**.
+
+   Record the answer: `python3 scripts/languages.py init --primary en --add fr:live --add de` (`init --primary en` for one language). If the answer is yes, read [references/translation.md](references/translation.md) now: it changes how components are built in Step 5, not just what happens at the end. Run the inventory below with `--locale <primary>` when the primary's pages sit under a prefix.
+4. **Page inventory, before the other questions.** `python3 scripts/sitemap.py <url>` reads the sitemaps named in `robots.txt` (then the usual sitemap paths) and writes `recon/urls-all.json` grouped by parent path, with the source sitemap of each group printed, plus a capped `recon/pages.json`. It requests each picked page once and leaves out dead ones (`--no-check` skips this); `NO DETAIL PAGES?` means every sampled URL in a group is dead, so model that content as data and raise it in the content-type question. It covers one language per run, taken from the URL (`/en/` keeps English only); `--locale xx` or `--locale all` overrides. **A `pages.json` or `urls-all.json` it did not write, or that was edited since, is kept**: the new result goes to `*.sitemap.json` beside it, and `--force` replaces it after a backup. Repeated prefixes (`/blog/…` ×17) are the content-type candidates. If there is no sitemap it falls back to `recon/nav.json`, so run it again after Step 1a.
+5. **One round of questions, one `AskUserQuestion` call** (plain text if the tool is unavailable), then wait:
    - **Push contract.** "We are inside a Nebula project{ with regions}. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components only via `canvas push --yes --include-pages false --include-content-templates false` and never run `--include-pages`, `canvas reconcile-media` or `canvas pull` against Source. Pages and media go through Source MCP. Confirm?"
    - **Content types.** List the repeated prefixes from `urls-all.json` with counts and ask which become Drupal content types; one-off pages stay static. Record in `recon/content-types.json`. The editor workflow is the user's call.
    - **Viewports and match targets.** "Which three screen sizes should I match, and how closely? I finish desktop on every page first, then do tablet and mobile." Options: **desktop 1440 at 99, tablet 768 and mobile 375 at 80 (recommended)** · homepage 99 at desktop, other pages 95, tablet and mobile 80 · 97 at all three (slowest). Say in the question that other sizes or numbers can be typed in, that 100 is treated as "as close as the capture can show", and that missing text, images or sections fail at any target. Then record the answer:
@@ -118,8 +125,8 @@ If a skill in this table is missing when its step arrives and its content is not
      ```
      If the user changes a target later, edit the number in `recon/viewports.json`; finished views that miss the new target are queued again by themselves. A changed size needs the live pages captured again: `scripts/capture_all.sh --bp tablet`. **This question is not optional:** every script stops until `recon/viewports.json` exists, and running `init` without an answer is guessing for the user.
    - **Component library (Canvas).** "Use the Acquia Source Component Library (https://github.com/flavoflav/source-components) as the base? It installs 65 primitives into `src/components` so the work is restyling, not deriving." Record in `recon/component-library.json`.
-5. **Source MCP gate (remote = source).** The Source MCP server's tools are named `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`, `list_entities`, and for Step 4c `create_content_type`, `batch_add_fields_to_content_type`, `batch_create_nodes`; the `mcp__<server>__` prefix is assigned by the harness and varies, so match on the bare name. If they are absent, stop and ask the user to connect the server; do not go past Step 3 without it. **Verify the binding:** `list_entities(entity_type="node", limit=1)` and check `canonicalUrl` matches the site the user is working on; if not, the session is bound to a sibling install and the user must re-auth before any write (re-auth is a harness action you cannot trigger).
-6. **Library install (if yes).** `npx drupal-source-components` in the project root. Verify: `ls src/components | wc -l` reports the library count, `src/global.css` carries the four ramps (white, black, gray, primary). `npm run code:fix && npx canvas validate` must pass as installed. Write `recon/library-index.json` (one entry per component: `machineName`, family, slots, purpose from its `component.yml`) — Step 2 joins the catalog against it. Commit as its own checkpoint. Downstream: catalog entries gain a `Base:` line; tokens are translated onto the library ramps (set `data-theme="light"` first if the site is light; the library ships dark); library components are **restyled in place**, never forked; unused ones are removed before push.
+6. **Source MCP gate (remote = source).** The Source MCP server's tools are named `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`, `list_entities`, and for Step 4c `create_content_type`, `batch_add_fields_to_content_type`, `batch_create_nodes`; the `mcp__<server>__` prefix is assigned by the harness and varies, so match on the bare name. If they are absent, stop and ask the user to connect the server; do not go past Step 3 without it. **Verify the binding:** `list_entities(entity_type="node", limit=1)` and check `canonicalUrl` matches the site the user is working on; if not, the session is bound to a sibling install and the user must re-auth before any write (re-auth is a harness action you cannot trigger). **Multilingual:** also check that each language is enabled on Source for translation ([references/translation.md](references/translation.md), "Before anything is loaded"); if not, ask the user to turn it on before Step 4b.
+7. **Library install (if yes).** `npx drupal-source-components` in the project root. Verify: `ls src/components | wc -l` reports the library count, `src/global.css` carries the four ramps (white, black, gray, primary). `npm run code:fix && npx canvas validate` must pass as installed. Write `recon/library-index.json` (one entry per component: `machineName`, family, slots, purpose from its `component.yml`) — Step 2 joins the catalog against it. Commit as its own checkpoint. Downstream: catalog entries gain a `Base:` line; tokens are translated onto the library ramps (set `data-theme="light"` first if the site is light; the library ships dark); library components are **restyled in place**, never forked; unused ones are removed before push.
 
 ---
 
@@ -328,6 +335,24 @@ Per bundle: (1) field list from 2–3 example pages; (2) `create_content_type` +
 
 Workflow and decisions: [references/step-4c-content-types.md](references/step-4c-content-types.md). Code and failure log: [references/content-type-migration.md](references/content-type-migration.md). Read the workflow file before starting.
 
+Create rich-text values with the `canvas_html_block` format where the field allows it: other formats can print the HTML tags on Source, and a multilingual copy cannot repair this after translating.
+
+---
+
+## Step 4d — Translate the incoming content (multilingual only)
+
+Skip when `recon/languages.json` says `multilingual: false`; if the file is missing, the Step 0.5 language question was never asked, so ask it. Read [references/translation.md](references/translation.md).
+
+Translation is part of the content migration, not an afterthought: every batch of content that comes in is translated before the migration counts as done.
+
+1. `recon/i18n/<code>/STYLE.md`: tone, typography, names that stay, glossary.
+2. For a `live` language, harvest the site's own translated pages first (paired by `hreflang`, paced like any live request).
+3. Translate everything else that was harvested (node records, page copy for Step 6, menu labels, media names and alt text) into `recon/i18n/<code>/tm.json` (`original → translation`). Chunks can go to parallel agents; live requests stay single-file.
+4. Once the originals are on Source, published and in their final text format, load the **node, media and menu** translations with `scripts/translate_forms.js`: dry run, publish one and read it, then the rest, one write at a time.
+5. `python3 scripts/i18n_check.py --site <source-public-url> --bundles <bundles>` must exit 0.
+
+Page and region translations are loaded in Step 8, after those exist on Source. Without content types, items 1–3 still apply to page copy and menus.
+
 ---
 
 ## Step 5 — Build components as primitives
@@ -340,6 +365,7 @@ Order: **navigation → footer → other common → shared → unique.** Library
 - **Content via props, structure via slots.** Repeatable children (cards, columns, list items) are a parent slot plus a child component, so editors add and reorder them in Canvas. Single images are Canvas image-schema objects. No hardcoded copy, no `examples` on content-carrying props.
 - **Design via tokens only.** Every colour, size, spacing and radius resolves to a `global.css` token from Step 3; a one-off value carries a comment naming the live element it came from.
 - **Fetching is confined** to the navigation and footer (menus by `menuMachineName`) and to content-type components (Step 4c). Every other component is pure render.
+- **Language-aware (multilingual only).** Component-written words go through `t()`, internal links through `localHref()`, dates through `formatDate()`, and JSON:API requests ask for the language (`src/lib/i18n.js`, [references/translation.md](references/translation.md)). The navigation has a language switcher. Retrofitting this means editing every component again.
 - **Built from its Spec lines**, not the screenshot (look at the screenshot to understand the design, read the spec to build it). Responsive behaviour comes from the mobile spec and the measured breakpoints, not guesses.
 - **Every gate below runs per component before it is used on a page.** A component bug caught here is one file; caught in Step 7 it is every consuming page.
 
@@ -571,6 +597,7 @@ The CLI contract is narrow on purpose.
 4. **Regions**: `set_page_region_layout` writes a draft; publishing needs `publish_auto_saves` with a `data_hash` from `canvas://auto-saves`. If the server has no resource support, publish the region from the Drupal admin UI and say so in the report.
 5. **After any later `canvas push` that touches pages, image props reset to the local object form and render `null` on Source.** Re-run the MID pass with `update_component_props` for every image prop (25 props on one run). Script it from `recon/media-target-ids.json`.
 6. `pages/*.json` and `regions/*.json` remain the Workbench preview and the local source of truth; they are never pushed to Source.
+7. **Translations (multilingual only), after everything above is published and no original will change again**: load the Canvas page, page variant or region and content template translations with `scripts/translate_forms.js` (menus and nodes too if anything was added since Step 4d), run `scripts/i18n_check.py`, then read every page in each language and try the language switcher. A page or prop edited after this needs its translation redone.
 
 A self-hosted Drupal Canvas that is not Acquia Source is outside this skill's push contract; if the user names one, stop and agree the sync commands with them before running any.
 
@@ -586,7 +613,7 @@ Write `SITE_COPY_REPORT.md`. The pages table is **generated from the ledger**, n
 jq -r '.ceilings as $c | to_entries[] | select(.value | type == "array" and length > 0) | select(.key != "knownCeilings") | .key as $k | .value | group_by(.width)[] | [$k, last.width, last.parity, last.target, last.blank, last.self, last.heightDeltaPct, length, (($c["\($k)@\(last.width)"] // $c[$k]).reason // "")] | @tsv' recon/parity.json
 ```
 
-Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · pages and regions on Source (published, MID pass done, region publish path) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
+Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · languages (per language: items translated, from the live site or machine-translated, left in the original, not reviewed by a native speaker) · pages and regions on Source (published, MID pass done, region publish path) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
 
 ---
 
@@ -594,6 +621,7 @@ Sections: project shape and target · ceiling · pages (parity, blank floor, mar
 
 - `recon/project.json` written before any authoring; push contract, screen sizes and match targets confirmed by the user (`recon/viewports.json`).
 - Git clean, commits at every batch boundary, nothing uncommitted at any sync command.
+- `recon/languages.json` records the user's answer. Multilingual: every node, page, menu link and media item is translated and published, `scripts/i18n_check.py` exits 0, and each page was read in each language.
 - `scripts/selftest.sh` passed; ceiling recorded; every page in `recon/pages.json` ends `PASS` or `STOP` at every viewport; `diff_pass.sh all --all` ran last, once.
 - Every page has a Step 1.5 spec at every viewport; every catalog entry has Spec lines read from it; every component passed `spec_conform.py` at desktop and the ≥ 90 component gate before it replicated.
 - Runs over 3 pages: `recon/census.json` and `recon/bands.json` exist and the component wave preceded page assembly; chrome families were clustered on measurements; the navigation gate (≤ 2 nav components) and `path_contract.py` pass; every page's `recon/diffs/<slug>.md` carries a written read-out of its full-resolution side-by-side; hand-written prose rules pass `prose_verify.py`.

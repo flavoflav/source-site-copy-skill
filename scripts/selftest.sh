@@ -12,6 +12,7 @@ python3 -c "import numpy, PIL, bs4" 2>/dev/null || { echo "MISSING python: numpy
 if command -v shellcheck >/dev/null; then shellcheck -S warning "$HERE"/*.sh || fail=1; else echo "  (shellcheck not installed - skipping shell lint)"; fi
 for f in "$HERE"/*.py; do python3 -m py_compile "$f" || fail=1; done
 for f in "$HERE"/*.js; do node --check "$f" 2>/dev/null || fail=1; done
+python3 "$HERE/i18n_check.py" --selftest || fail=1
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/selftest.XXXXXX"); trap 'rm -rf "$T"' EXIT
 vips black "$T/b.v" 400 300 --bands 3 && vips linear "$T/b.v" "$T/white.png" "0 0 0" "255 255 255"

@@ -49,7 +49,7 @@ After every `create_content_type` / `batch_add_fields_to_content_type`, read the
 ReadMcpResourceTool(server="<the Source MCP server>", uri="drupal://content-types/<bundle>") — if the server reports no resource support, verify with `list_entities` on a test node instead
 ```
 
-Look for each field you intended to add in the `properties` object. The `body` field has `format: enum` listing the allowed text formats (e.g. `filtered_html`, `plain_text`) — use whichever value JSON:API will accept for the install (`filtered_html` is the safest default).
+Look for each field you intended to add in the `properties` object. The `body` field has `format: enum` listing the allowed text formats (e.g. `filtered_html`, `plain_text`) — use whichever value JSON:API will accept for the install. Prefer `canvas_html_block` where it is listed: on one install other formats printed the HTML tags on Source (`filtered_html` in the examples below is the fallback). Multilingual copies also need the language parameter on every fetch; see [translation.md](translation.md).
 
 If a field is missing or has the wrong type, re-call `add_field_to_content_type` or `update_field_config` to fix it before importing nodes. Re-imports are cheap; data migrations after the fact are not.
 

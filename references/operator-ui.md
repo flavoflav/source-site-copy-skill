@@ -7,13 +7,14 @@ Use the richest surface the client has, and drop a level when it isn't there:
 
 | Surface | Use for | Fallback |
 |---|---|---|
-| Question tool (`AskUserQuestion`) | the Step 0.5 round, the push question | plain-text question, then wait |
+| Question tool (`AskUserQuestion`) | the language questions, the Step 0.5 round, the push question | plain-text question, then wait |
 | Inline widget tool | a form when the choices don't fit the question tool, per-pass summary | a Markdown table |
 | `recon/ui/dashboard.html` | reviewing scores and screenshots | `recon/screens/review/*-sbs-full.png` |
 
 ## Checkpoints
 
-Step 0.5 asks **one round of questions**. Keep it to one: push contract, content
+Step 0.5 asks about languages first, on its own (is the site multilingual, then
+which languages), then **one round of questions**. Keep that to one: push contract, content
 types, component library and viewport targets go out together (four is the question tool's limit). If there are more repeated prefixes
 than the question tool can hold, send all four as one widget form instead.
 
