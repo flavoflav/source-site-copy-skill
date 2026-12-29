@@ -186,13 +186,15 @@ get the same treatment, so the build has to show the resting state.
   in the `{src, alt, width, height}` object form (`canvas validate` rejects a
   bare MID there). `component.yml` `examples` for image props: a fully-qualified
   URL is *required* by Canvas's own lint (`placehold.co/<w>x<h>` at the real
-  aspect). Source MCP page assembly: the scalar MID.
+  aspect). Staged for a push: the same form plus `_provenance`. Source MCP page
+  assembly: the scalar MID.
 - `[rule]` **Page-spec `elements` is order-sensitive.** A parent must precede
   any child it references from a slot or validation fails with
   `references unknown or out-of-order parent`. Build with `pagelib.node()/emit()`.
-- `[rule]` **Chrome lives in `regions/`**, once, when the project has a
-  `regionsDir` and `layout.jsx` renders `<Region>`. Inlining nav and footer into
-  every page makes a one-line nav fix a 13-file edit.
+- `[rule]` **Chrome lives in `page-templates/`**, once per chrome family
+  ([page-templates.md](page-templates.md)). Regions ended with CLI 0.24.
+  Inlining nav and footer into every page makes a one-line nav fix a 13-file
+  edit.
 - `[rule]` **Navigation is ONE component**, never decomposed into
   header/link-list/nav-item/sub-nav/mega-menu siblings, whatever the generic
   decomposition skills say. Seven nav components on one run cost 23% of all
@@ -203,8 +205,8 @@ get the same treatment, so the build has to show the resting state.
 - `[rule]` **Chrome is clustered on measurements, not class names.** Two
   footers under one shared footer class name: 833px vs 261px. Shipping the wrong one
   added +576px desktop to every page of a family. `classify.py` clusters on
-  measured header/footer height; more than one family means chrome leaves the
-  global regions and goes into the page specs, before the first page is built.
+  measured header/footer height; each family is one page template, written
+  before the first page is built.
 - `[rule]` **Census before pages, components before pages.** Cross-page
   template classification plus a shared band catalogue with a proven reference
   implementation halved passes per page (17.0 → 8.4). One band key, N content
@@ -249,23 +251,30 @@ get the same treatment, so the build has to show the resting state.
   don't exist remotely and reverts `global.css` and `pages/*.json`. Never on
   uncommitted work; never as a diagnostic.
 - `[rule]` **Commit before every sync command.**
-- `[rule]` **Pages don't CLI-sync to Source.** `canvas push --include-pages`
-  returns `elements.<uuid>.type: Invalid input`. Components via CLI; pages via
-  Source MCP (`create_canvas_page` → `batch_add_components_to_page` →
-  `publish_canvas_page`). Component IDs are `js.`-prefixed; image props take a
-  scalar MID.
-- `[rule]` **The CLI media-upload endpoint 503s in bursts on Source for every
-  source format**, including `data:` URLs. Never `canvas reconcile-media` or
-  `--include-pages` against Source. Media goes through `create_media` + signed
-  PUT, referenced by MID.
-- `[rule]` **After any push that touches pages, image props need a second MCP
-  pass** (`update_component_props` with the scalar MID): the push resets them
-  to the local object form, which Source renders as `null`. 25 props needed it
-  on one run.
-- `[observed — verify]` **Region drafts cannot be published through MCP.**
-  `set_page_region_layout` writes a draft; publishing needs `publish_auto_saves`
-  with a `data_hash` from the `canvas://auto-saves` resource, and the server
-  reported no resource support. The header logo needed the Drupal admin UI.
+- `[rule]` **Pages go to Source with the CLI, from a staged copy**
+  ([push-pages.md](push-pages.md)). The earlier ban came from faults in the page
+  files: `elements.<uuid>.type: Invalid input` is a component the project does
+  not have, a missing `uuid` creates the page again, and the path `/` answers 503
+  and leaves an orphan at every try. 95 pages on four Source sites went up this
+  way with CLI 0.26.2 and 0.29.
+- `[rule]` **Never publish over an empty draft.** `create_canvas_page` leaves one
+  behind; pages that the CLI creates have none. Do not mix the two routes on one
+  page.
+- `[rule]` **Media goes through `create_media` + signed PUT**, referenced by
+  MID. `canvas reconcile-media` fails on some images at every run (503,
+  deadlock), refuses WebP, SVG and local addresses, and uploads an image once per
+  page; only for a run without Source MCP.
+- `[rule]` **A pushed image needs `_provenance.<prop>.target_id`.** Without it
+  the push stores the local object form, which Source renders as `null`: 25 props
+  on one run. Videos have no such form: set them through MCP after every push.
+- `[observed — verify]` **Page template drafts may need the Canvas editor to
+  publish.** `publish_auto_saves` wants a `data_hash` from `canvas://auto-saves`,
+  and the servers seen so far report no resource support.
+- `[rule]` **A plain `canvas push` deletes.** Site components missing locally go,
+  in every CLI version checked; from 0.24, page templates with no local file go
+  too, and the local default becomes the site's. Set `sync.pageTemplates` to
+  `false`, pass `--no-page-templates`, and read the Plan before the first push to
+  a site that is not only for this build.
 - `[rule]` **Source rejects SVG** on media:image. Convert to PNG.
 - `[observed — verify]` **media:image often rejects webp** despite the schema
   listing it. Convert to jpg before `create_media`.
@@ -279,25 +288,35 @@ get the same treatment, so the build has to show the resting state.
   `/admin/config/workflow/workflows/manage/<id>` or ask.
 - `[rule]` **The JSON:API prefix varies by site** (`/api/` and `/jsonapi/` both seen). Read the prefix
   from `drupalSettings.canvasData.v0.jsonapiSettings.apiPrefix`.
-- `[observed — verify]` **Most `?include=` paths 400; `filter[path.alias]` 503s.**
-  Fetch the bare collection, match client-side, fetch media per UUID.
+- `[rule]` **`include=<field>.media_image` works; `field_media_image` is a 400.**
+  This entry used to ban `include` altogether, from that one wrong name. Read
+  the 400's `detail`, which lists the valid names, and record it with the lesson.
+- `[rule]` **A collection answers at most 50 rows.** Follow `links.next`; a short
+  page is not the last one. Six of ten bundles checked were longer than 50.
+- `[rule]` **`filter[path.alias]` 503s.** Do not look a node up by address: bind
+  its fields to props in the content template.
+- `[observed — verify]` **`created`/`changed` filter by UNIX timestamp, custom
+  date fields by ISO date.** The wrong one matches everything, silently.
 - `[observed — verify]` **`JsonApiClient` swallowed errors** (`getResourceByPath`
   returned HTML). Plain `fetch()` with explicit status handling diagnoses faster.
 - `[rule]` **Srcdoc iframes have no usable origin.** Prefix every API and image
   URL with `drupalSettings.canvasData.v0.baseUrl`; relative URLs route through
   `/canvas/template/.../component/null/...` and 303 to nowhere.
-- `[rule]` **Canvas `<Image>`/`<FormattedText>` require `?alternateWidths=`.**
-  Render node heroes as CSS `background-image` and body HTML via
-  `dangerouslySetInnerHTML` wrapped in `prose`.
+- `[rule]` **Body HTML goes through `dangerouslySetInnerHTML` in `prose`**, not
+  `<FormattedText>`. `<Image>` takes plain URLs from `drupal-canvas` 0.7.1; older
+  versions demand `?alternateWidths=`, so upgrade.
 - `[rule]` **Translate `public://` → `/sites/default/files/`** (and `private://`
   → `/system/files/`) before building absolute URLs.
-- `[rule]` **Typed fields arrive as `{value}`.** Unwrap before label lookup or
+- `[rule]` **Selection lists arrive as `[{value, label}]`.** Show `label`, or
   `[OBJECT OBJECT]` renders.
-- `[rule]` **Be forgiving about the slug prop.** Editors bind it to Title, Path
-  or NID; match `path.alias` → title → NID → `endsWith('/slug')`.
-- `[rule]` **Content templates can't be CLI-pushed to Source** (`page_template:administer`
-  rejects client-credentials OAuth). Admin UI or a user-delegated token; keep
-  the JSON file as source of truth.
+- `[rule]` **Bind a node page's fields; never fetch them by slug.** Body text
+  found in the served HTML: 150 of 150 samples bound, about 10% fetched.
+- `[observed — verify]` **CLI push of content templates depends on the site.** It
+  needs the `canvas:content_template` scope; one run succeeded, one was refused.
+  Try once, then the admin UI. Keep the JSON file as source of truth.
+- `[rule]` **`list_entities` is signed in.** It counts nodes visitors cannot see.
+  Check imports with `content_api_check.py`.
+- `[rule]` **Never set a live node back to draft.** Later API edits are refused.
 - `[rule]` **Content types are not for every page.** Repeatable list content
   only, and the user decides which.
 
@@ -305,11 +324,13 @@ get the same treatment, so the build has to show the resting state.
 
 None of these shows in Workbench. Check the first five before the first push.
 
-- `[rule]` **Import `JsonApiClient` in the component's own `index.jsx`.** Canvas
-  gives a component the site's API address only when it sees the import there.
-  From a shared `src/lib` helper it silently never loads, and a header with a
-  fallback list looks right while ignoring every menu edit. To prove a menu is
-  live, change a title in the response and see it on the page.
+- `[rule]` **Get the JSON:API client in the component's own `index.jsx`**
+  (`useJsonApiClient()` from `drupal-canvas/react`; `new JsonApiClient()` is
+  deprecated) and pass it to helpers. Canvas gives a component the site's API
+  address only when it sees the import there. From a shared `src/lib` helper it
+  silently never loads, and a header with a fallback list looks right while
+  ignoring every menu edit. To prove a menu is live, change a title in the
+  response and see it on the page.
 - `[rule]` **Every declared slot counts as filled on Source.** `header && …` is
   always true there. Test for content, not for the slot.
 - `[rule]` **Drupal wraps each component in a `div`.** `> *` selectors, grid
@@ -320,9 +341,11 @@ None of these shows in Workbench. Check the first five before the first push.
   same name. Look at one published page before styling is called done.
 - `[observed — verify]` **Image paths inside a JSON string prop are not handled
   as media.** They need a hosted URL.
-- `[observed — verify]` **Lists are cached for 15 minutes.** A node published
-  since then is missing, so a detail page says "not found". Ask again with a
-  filter that changes the address before giving up.
+- `[observed — verify]` **Visitor responses are cached per exact URL**: for 15
+  minutes in one run, with a one-year CDN lifetime on three of four sites
+  checked. How publishing clears it is untested. Before calling a node missing,
+  ask with a different address (another order of `fields`; unknown parameters
+  are a 400).
 - `[observed — verify]` **Parallel page writes deadlock the database.** One page
   at a time; menu items and nodes were fine in batches.
 
@@ -347,8 +370,8 @@ French run.
   index is shared; it swept other agents' in-flight work into the wrong commit
   three times on one run (one instance: −8.6 points, −5.6% height). Commit by
   pathspec: `git commit -m ... -- <owned paths>`.
-- `[rule]` **Single-writer files:** `src/global.css`, `src/layout.jsx`,
-  `regions/*.json`, every `src/components/*`. **Per-agent files:** `pages/*.json`
+- `[rule]` **Single-writer files:** `src/global.css`, `canvas.config.json`,
+  `page-templates/*.json`, every `src/components/*`. **Per-agent files:** `pages/*.json`
   for the pages that agent owns. A component fix noticed by a page agent is
   reported to the orchestrator with its probe delta, not applied.
 - `[rule]` **`measure.sh` is safe under concurrency** (mkdir lock, per-process

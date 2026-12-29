@@ -13,6 +13,8 @@ if command -v shellcheck >/dev/null; then shellcheck -S warning "$HERE"/*.sh || 
 for f in "$HERE"/*.py; do python3 -m py_compile "$f" || fail=1; done
 for f in "$HERE"/*.js; do node --check "$f" 2>/dev/null || fail=1; done
 python3 "$HERE/i18n_check.py" --selftest || fail=1
+python3 "$HERE/content_api_check.py" --selftest || fail=1
+python3 "$HERE/stage_pages.py" --selftest || fail=1
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/selftest.XXXXXX"); trap 'rm -rf "$T"' EXIT
 vips black "$T/b.v" 400 300 --bands 3 && vips linear "$T/b.v" "$T/white.png" "0 0 0" "255 255 255"
@@ -93,6 +95,32 @@ PY
   touch recon/screens/wb-mobile/b.png; echo '{"b":1}' > recon/parity.json
   refused 4 '^FAIL b: ledger append failed' || { echo "RULES FAIL: a lost ledger entry went unreported"; exit 1; }
 ); then fail=1; else echo "pass rules ok"; fi
+# A page is built from its own template only: a second template must not re-queue
+# every page, and a template without a place for the page must be refused.
+if ! ( set -e; mkdir "$T/chrome"; cd "$T/chrome"; mkdir -p page-templates regions pages src; PYTHONPATH="$HERE" python3 - <<'PY'
+import json
+from pathlib import Path
+from pagelib import node, page_content, write_page, write_page_template
+from next_pages import chrome_for
+write_page_template('page-templates/default.json', 'Default', [node('navigation'), node('site_main', slots={'content': [page_content()]}), node('footer')], default=True)
+write_page_template('page-templates/bare.json', 'Bare', [page_content()])
+write_page('pages/home.json', 'Home', '/', [])
+write_page('pages/quote.json', 'Quote', '/quote', [], page_variant='bare')
+Path('regions/header.json').write_text('{}')
+assert [p.name for p in chrome_for('home')] == ['default.json'] and [p.name for p in chrome_for('quote')] == ['bare.json']
+types = [e['type'] for e in json.loads(Path('page-templates/default.json').read_text())['elements'].values()]
+assert types == ['js.navigation', 'js.site_main', 'marker.page_content', 'js.footer'], types
+try: write_page_template('page-templates/x.json', 'X', [node('navigation')])
+except ValueError: pass
+else: raise AssertionError('a template without page_content() was written')
+write_page('pages/lost.json', 'Lost', '/lost', [], page_variant='gone')
+try: chrome_for('lost')
+except SystemExit: pass
+else: raise AssertionError('a page naming a template that does not exist was accepted')
+for p in Path('page-templates').glob('*.json'): p.unlink()
+assert [p.name for p in chrome_for('home')] == ['header.json']
+PY
+); then echo "PAGE TEMPLATES FAIL"; fail=1; else echo "page templates ok"; fi
 odiff --help 2>&1 | grep -q -- '--diff-mask' || { echo "odiff lacks --diff-mask; check odiff --help and adjust measure.sh"; fail=1; }
 if [ "$fail" != 0 ]; then echo "SELFTEST FAILED - fix before Step 1"; exit 1; fi
 echo "SELFTEST OK"

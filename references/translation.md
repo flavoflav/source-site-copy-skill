@@ -13,7 +13,7 @@ as things to check, not facts.
 1. **Finish the original first.** Nodes, pages and menus are on Source,
    published, with rich text in its final text format.
 2. **Translate** locally, into a translation memory.
-3. **Load** onto Source: nodes, media, menus, pages, page variants or regions.
+3. **Load** onto Source: nodes, media, menus, pages, page variants.
 4. **Check** with `i18n_check.py` and a browser sweep.
 
 `[rule]` Updating a published translation changes the text only. A rich-text
@@ -27,6 +27,12 @@ for (1).
 
 ## Before anything is loaded
 
+- The site honours the language parameter:
+  `python3 scripts/i18n_check.py --site <source-public-url> --preflight`. It
+  asks for a made-up language; a site that supports the parameter answers 422.
+  Two of four sites checked answered 200 and served the original. **Stop
+  there**: lists and menus would stay in the original, and an API edit or delete
+  meant for a translation would hit the original entry.
 - The primary language in `recon/languages.json` is Source's default language.
 - Each other language is added on Source and content translation is on for the
   node types, menu links, media, Canvas pages and page variants. Check that
@@ -181,8 +187,14 @@ In every component:
   }
   ```
 
-  `[observed — verify]` `/fr/api/...` alone returned English. `menu_items` is
-  the exception: fetch it without the parameter.
+  `[observed — verify]` `/fr/api/...` alone returned English. Menus take the
+  same parameter: `menu_items/main-nav?langCode=fr` returned all 27 items in
+  French. `src/lib/content.js` ([content-type-migration.md](content-type-migration.md))
+  already does this for lists.
+- Fields bound by a content template need none of this: the French page gets the
+  French values.
+- Link to a fetched node through `nodeHref()` (`src/lib/content.js`). A
+  translated alias comes back without its `/fr` prefix and is a 404 as it is.
 - Sort paged requests (`title,created` worked; `drupal_internal__nid` was
   refused). Without a sort, pages repeat and drop nodes.
 - The navigation has a language switcher that opens the same page.
@@ -198,8 +210,11 @@ covers that; tell the user before building.
 python3 scripts/i18n_check.py --site <source-public-url> --bundles article,event
 ```
 
-It fails on untranslated nodes, wrong text formats, escaped tags and literal
-`∅`. Read its warnings (strings identical to the original).
+It fails on untranslated nodes, pages, menu links and images that have alt
+text, and on wrong text formats, escaped tags and literal `∅`. Read its warnings
+(strings identical to the original). An alt text that is only a name needs no
+translation: map it to itself in `tm.json` and the check accepts it. `--kinds node,media,menu` limits it: use
+that in Step 4d, before the pages exist.
 
 Then open every page in the other language and read it; a script cannot see
 clipped text or a label that never went through `t()`. To sweep for raw tags and

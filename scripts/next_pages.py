@@ -16,13 +16,27 @@ import viewports
 TYPE = re.compile(r'"type":\s*"js\.([\w-]+)"')
 IMPORT = re.compile(r'''(?:components/|['"]\.\./)([\w-]+)''')
 MEDIA = re.compile(r'"(/media/[^"]+)"')
-CHROME = [p for d in ('page-templates', 'regions') for p in sorted(Path(d).glob('*.json'))]
-SHARED = CHROME + sorted(p for p in Path('src').rglob('*') if p.is_file() and p.parts[1] != 'components' and p.name != '.DS_Store')
+SHARED = sorted(p for p in Path('src').rglob('*') if p.is_file() and p.parts[1] != 'components' and p.name != '.DS_Store')
+
+
+def chrome_for(slug):
+    """The header and footer specs around one page: its own page template
+    (pageVariant, else the default one), or the regions of an older project."""
+    templates = sorted(Path('page-templates').glob('*.json'))
+    if not templates:
+        return sorted(Path('regions').glob('*.json'))
+    page = Path(f'pages/{slug}.json')
+    named = json.loads(page.read_text()).get('pageVariant') if page.exists() else None
+    if named:
+        # canvas validate only notices this when it is signed in to the site.
+        return [p for p in templates if p.stem == named] or sys.exit(f"pages/{slug}.json names page template '{named}', but page-templates/{named}.json does not exist")
+    # No default marked: any of them could be the site's, so count them all.
+    return [p for p in templates if json.loads(p.read_text()).get('default')] or templates
 
 
 def files_for(slug):
     page = Path(f'pages/{slug}.json')
-    specs = [p for p in (page, *CHROME) if p.exists()]
+    specs = [p for p in (page, *chrome_for(slug)) if p.exists()]
     text = ' '.join(p.read_text() for p in specs)
     todo, seen = set(TYPE.findall(text)), set()
     out = set(specs) | {p for p in SHARED if p.exists()}

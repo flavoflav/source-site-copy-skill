@@ -1,8 +1,8 @@
 # Content-Type Migration Playbook
 
-This is the deep companion to **Step 4c** in SKILL.md. Open it when you're migrating dynamic content (blog posts, articles, case studies, products, team bios, knowledge base entries) from a source site into Drupal content types on Acquia Source with a React component that fetches each node via JSON:API + SWR.
+This is the deep companion to **Step 4c** in SKILL.md. Open it when you're migrating dynamic content (blog posts, articles, case studies, products, team bios, knowledge base entries) from a source site into Drupal content types on Acquia Source with node pages whose fields are bound to component props, and list components that fetch other nodes via JSON:API + SWR.
 
-The high-level workflow lives in SKILL.md Step 4c. This file is for the code patterns and the long tail of gotchas — read it before writing the React component or the import pipeline. It assumes you've already decided WHICH bundles to create (with the user) and captured them in `recon/content-types.json`.
+The high-level workflow lives in SKILL.md Step 4c. This file is for the code patterns and the long tail of gotchas — read it before writing the components or the import pipeline. It assumes you've already decided WHICH bundles to create (with the user) and captured them in `recon/content-types.json`.
 
 ---
 
@@ -13,8 +13,8 @@ The high-level workflow lives in SKILL.md Step 4c. This file is for the code pat
 3. [Scrape pipeline](#scrape-pipeline)
 4. [Media upload pipeline](#media-upload-pipeline)
 5. [Node import pipeline](#node-import-pipeline)
-6. [React component template (annotated)](#react-component-template-annotated)
-7. [Content template (auto-binding)](#content-template-auto-binding)
+6. [Node page and list components (annotated)](#node-page-and-list-components-annotated)
+7. [Content template (field bindings)](#content-template-field-bindings)
 8. [Verification checklist](#verification-checklist)
 9. [Failure modes — what we hit and what worked](#failure-modes--what-we-hit-and-what-worked)
 
@@ -35,7 +35,12 @@ For the Source MCP `add_field_to_content_type` / `batch_add_fields_to_content_ty
 | Enum / select              | `list_string`       | `storage_settings.allowed_values: { machine_name: "Label", ... }`            |
 | Media reference (single)   | `entity_reference`  | `target_type: media`, handler `default:media`, `target_bundles: { image: image }` |
 | Multi-value tag/term       | `entity_reference`  | `target_type: taxonomy_term`, `cardinality: -1`                              |
+| Yes / no                   | `boolean`           | arrives as `true` / `false`                                                  |
+| Whole number / decimal     | `integer` / `decimal` | decimals arrive as **strings**: convert before arithmetic                  |
+| Email                      | `email`             | validated by Drupal                                                          |
 | URL                        | `string` (or `link`)| `link` field type has built-in URL validation if available on this install   |
+
+How values come back from JSON:API: any field can be `null`; a multi-value field is an array; `list_string` is `[{value, label}]` even with one value; date + time is UTC. `labelsOf()` below handles the list shapes.
 
 For prop IDs in `component.yml`: prop ID = `camelCase(title)`. Lint will fail if mismatched. So `Author Photo` → `authorPhoto`, not `author_photo`.
 
@@ -213,6 +218,7 @@ Generate a node payload per scraped post. Key rules:
 - **Drop null/empty fields** rather than passing `null`. JSON:API rejects empty entity references and complains about empty strings on required-ish fields.
 - **Date format** for `datetime_type: date` is `YYYY-MM-DD`. For `datetime`, ISO 8601.
 - **Entity references** use `{target_id: <mid>}` for single-value, `[{target_id: <mid>}, ...]` for multi-value.
+- **Never set an imported node back to `draft`.** Once a live node has a draft revision, later API and MCP edits to it are refused until someone resolves it in the admin UI.
 - **`moderation_state: 'published'`** to publish on create; omit (or set `'draft'`) to keep unpublished.
 - **`path: { alias: '/<bundle>/<slug>' }`** to set the URL alias.
 
@@ -265,251 +271,276 @@ If a batch returns `failed > 0`, the response details the failing nodes' violati
 
 ---
 
-## React component template (annotated)
+## Node page and list components (annotated)
 
-This is the contract: prop `slug` → component fetches the matching node and renders. One component, all posts. Comments call out the gotchas inline.
+Two different jobs, two different data paths:
 
-```jsx
-// src/components/blog_post/index.jsx
-import { useMemo } from 'react';
-import { cn } from 'drupal-canvas';
-import useSWR from 'swr';
+| What | Where the data comes from |
+|---|---|
+| The node's **own page** | Fields **bound to props** by the content template. No request. |
+| **Other** nodes (index, related items) | JSON:API, through the one helper below. |
 
-// The Workbench preview is a srcdoc iframe — window.location.origin is
-// "null"/"about://" and useless. Drupal exposes the real Source origin on
-// drupalSettings.canvasData.v0.baseUrl. Read it once at runtime.
-function sourceOrigin() {
-  if (typeof window === 'undefined') return '';
-  const candidates = [
-    window.drupalSettings?.canvasData?.v0?.baseUrl,
-    window.drupalSettings?.canvas?.siteUrl,
-    window.drupalSettings?.path?.baseUrl,
-  ];
-  for (const c of candidates) {
-    if (c && /^https?:\/\//.test(c)) return c.replace(/\/$/, '');
+Never pass a `slug` and look the page's own node up. Measured on three Source
+sites: with bound fields, 150 of 150 body-text samples were in the HTML Source
+serves; with the body fetched in the browser, about 10% were. Search engines and
+AI crawlers that do not run JavaScript see only the first kind. Bound fields
+also arrive in the page's language with no extra code. (The bound text sits in
+the component's encoded `props`, not as rendered paragraphs.)
+
+Needs `drupal-canvas` 0.7.1 or later: it has `drupal-canvas/react`, and its
+`<Image>` accepts plain file URLs. Check `package.json` and upgrade an older
+project before writing these.
+
+### `src/lib/content.js`: the only place that builds a request
+
+It uses `src/lib/i18n.js` from [translation.md](translation.md). On a
+one-language site create that file too, with `CODES = []`.
+
+```js
+// src/lib/content.js
+import { DrupalJsonApiParams } from 'drupal-jsonapi-params';
+import { language, PRIMARY } from '@/lib/i18n';
+
+// query: { fields: { type: [names] }, include: [paths], sort: [[field, dir]] }
+export const contentParams = ({ fields = {}, include = [], sort = [], limit = 50 }) => {
+  const params = new DrupalJsonApiParams()
+    .addFilter('status', '1')
+    .addPageLimit(limit); // Source cuts anything above 50 down to 50
+  if (include.length) params.addInclude(include);
+  Object.entries(fields).forEach(([type, names]) => params.addFields(type, names));
+  sort.forEach(([field, direction]) => params.addSort(field, direction));
+  if (language() !== PRIMARY) {
+    params.addCustomParam({ langCode: language(), includeFallback: '1' });
   }
-  return window.location.origin || '';
-}
+  return params;
+};
 
-// Canvas uses /api/ (not /jsonapi/) as the prefix; canvasData.v0.jsonapiSettings.apiPrefix is "api".
-function jsonApiPrefix() {
-  if (typeof window === 'undefined') return '/api';
-  const cfg = window.drupalSettings?.canvasData?.v0?.jsonapiSettings || null;
-  const prefix = cfg?.apiPrefix || cfg?.basePath || 'api';
-  return `${sourceOrigin()}/${String(prefix).replace(/^\/+|\/+$/g, '')}`;
-}
-
-// Fetch ALL nodes — no ?include=. Every nested include path returns 400 on this
-// Canvas install, and filter[path.alias] returns 503. The collection is small
-// (≤100s of nodes) and SWR dedupes across instances.
-async function fetchAllPosts() {
-  const url = `${jsonApiPrefix()}/node/blog_post`;
-  const res = await fetch(url, {
-    credentials: 'same-origin',
-    headers: { Accept: 'application/vnd.api+json' },
-  });
-  if (!res.ok) throw new Error(`JSON:API ${res.status} for ${url}`);
-  const json = await res.json();
-  // No include → relationships are { data: { type, id } } only. Keep the UUID
-  // for a second per-media fetch.
-  return json.data.map((r) => ({
-    ...r.attributes,
-    hero_image_uuid: r.relationships?.hero_image?.data?.id || null,
-    author_photo_uuid: r.relationships?.author_photo?.data?.id || null,
-  }));
-}
-
-// Second hop: get a media entity's file URL. Tries include=media_image first
-// (Canvas custom field name), then field_media_image (Drupal default), then
-// thumbnail, then no include (some serializers flatten the URL onto attributes).
-async function fetchMediaFileUrl(uuid) {
-  if (!uuid) return null;
-  for (const q of ['include=media_image', 'include=field_media_image', 'include=thumbnail', '']) {
-    const url = `${jsonApiPrefix()}/media/image/${uuid}${q ? `?${q}` : ''}`;
-    const res = await fetch(url, {
-      credentials: 'same-origin',
-      headers: { Accept: 'application/vnd.api+json' },
+// Reads a collection, following links.next until it is gone. A short page is
+// not the end: hidden entries shorten pages. `max` stops early.
+export const fetchContent = async (client, type, { max = Infinity, ...query }) => {
+  const rows = [];
+  let queryString = contentParams({ ...query, limit: Math.min(max, 50) }).getQueryString();
+  while (queryString && rows.length < max) {
+    const { response, json } = await client.getCollection(type, {
+      queryString,
+      rawResponse: true,
     });
-    if (!res.ok) continue;
-    const json = await res.json();
-    const file = (json.included || []).find((r) => r.type === 'file--file');
-    const fileUrl = file?.attributes?.uri?.url || file?.attributes?.url || file?.attributes?.uri?.value;
-    if (fileUrl) return fileUrl;
-    const attrs = json.data?.attributes || {};
-    const inline = attrs.media_image?.url || attrs.media_image?.src_with_alternate_widths || attrs.field_media_image?.url || attrs.thumbnail?.url || null;
-    if (inline) return inline;
-  }
-  return null;
-}
-
-function resolveMediaUrl(url) {
-  if (!url) return null;
-  // public:// stream wrappers — translate to the public-files path.
-  if (url.startsWith('public://')) url = `/sites/default/files/${url.slice(9)}`;
-  else if (url.startsWith('private://')) url = `/system/files/${url.slice(10)}`;
-  if (/^https?:\/\//.test(url)) return url;
-  return `${sourceOrigin()}${url.startsWith('/') ? '' : '/'}${url}`;
-}
-
-const CATEGORY_LABEL = {
-  category_a: 'Category A',      // the site's real machine -> label map
-  category_b: 'Category B',
-  // ...
-};
-
-const BlogPost = ({
-  slug = '',
-  ctaHeading = 'Ready to get started?',
-  ctaDescription = '',
-  ctaLabel = 'Contact Sales',
-  ctaHref = '/contact-sales',
-}) => {
-  // Accept either bare slug ("foo") or full path ("/blog/foo"). The content
-  // template binds slug to path.alias which is the full path.
-  const rawSlug = (slug || '').trim();
-  const trimmedSlug = rawSlug.startsWith('/blog/') ? rawSlug.slice(6).replace(/\/+$/, '') : rawSlug.replace(/^\/+|\/+$/g, '');
-
-  const { data: posts, error, isLoading } = useSWR('blog_post-all', fetchAllPosts);
-
-  // Forgiving matcher: try path.alias → title → NID → fuzzy suffix.
-  const post = useMemo(() => {
-    if (!Array.isArray(posts) || !trimmedSlug) return null;
-    const aliasOf = (n) => {
-      if (typeof n?.path === 'string') return n.path;
-      if (n?.path?.alias) return n.path.alias;
-      if (Array.isArray(n?.path) && n.path[0]?.alias) return n.path[0].alias;
-      return null;
-    };
-    const wanted = `/blog/${trimmedSlug}`;
-    let found = posts.find((n) => aliasOf(n) === wanted);
-    if (found) return found;
-    found = posts.find((n) => (n?.title || '').toLowerCase() === trimmedSlug.toLowerCase() || (n?.title || '').toLowerCase() === rawSlug.toLowerCase());
-    if (found) return found;
-    if (/^\d+$/.test(trimmedSlug)) {
-      const nid = Number(trimmedSlug);
-      found = posts.find((n) => n?.drupal_internal__nid === nid);
-      if (found) return found;
+    // rawResponse does not throw on a 4xx. Keep the detail: it names the fix.
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      throw new Error(`${type} ${response.status}: ${body?.errors?.[0]?.detail ?? ''}`);
     }
-    return posts.find((n) => aliasOf(n)?.endsWith(`/${trimmedSlug}`)) || null;
-  }, [posts, rawSlug, trimmedSlug]);
-
-  // Hero + author photo: second SWR fetch per UUID, deduped across instances.
-  const { data: heroFileUrl } = useSWR(
-    post?.hero_image_uuid ? ['media-file', post.hero_image_uuid] : null,
-    ([, id]) => fetchMediaFileUrl(id),
-  );
-  const { data: authorPhotoFileUrl } = useSWR(
-    post?.author_photo_uuid ? ['media-file', post.author_photo_uuid] : null,
-    ([, id]) => fetchMediaFileUrl(id),
-  );
-
-  const heroSrc = resolveMediaUrl(heroFileUrl);
-  const authorPhotoSrc = resolveMediaUrl(authorPhotoFileUrl);
-
-  // Unwrap list_string envelope before label lookup.
-  const categoryKey = typeof post?.category === 'string' ? post.category : post?.category?.value || null;
-  const category = categoryKey ? CATEGORY_LABEL[categoryKey] || categoryKey : null;
-
-  // Body comes through as { value, format } — render .value via dangerouslySetInnerHTML.
-  // FormattedText would wrap inline <img> tags in Canvas's responsive-image
-  // processor, which fails on plain CDN/file URLs ("Responsive image generation
-  // failed"). dangerouslySetInnerHTML bypasses the wrapper.
-  // Typography for this body is handled by @tailwindcss/typography (`prose`),
-  // which is mandatory on all projects (see SKILL.md Step 3) — not hand-rolled
-  // heading/paragraph utilities. The `prose` wrapper is applied where bodyHtml
-  // renders, below.
-  const bodyHtml = post?.body?.processed || post?.body?.value || '';
-
-  if (!trimmedSlug) return <section className="px-6 py-16 text-center text-ink-subtle">Pass a <code>slug</code> prop.</section>;
-  if (error) return <section className="px-6 py-16 text-center text-ink-muted">Couldn't load this story.</section>;
-  if (isLoading) return <article className="animate-pulse">...</article>;
-  if (!post) return <section className="px-6 py-16 text-center text-ink-muted">No post found at /blog/{trimmedSlug}.</section>;
-
-  return (
-    <article className="bg-surface text-ink">
-      <header className="mx-auto max-w-3xl px-6 pt-16 pb-10">
-        {category && <p className="text-xs font-semibold uppercase tracking-widest text-brand-primary">{category}</p>}
-        <h1 className="mt-4 text-4xl font-bold leading-tight sm:text-5xl">{post.title}</h1>
-        {post.subtitle && <p className="mt-5 text-xl leading-relaxed text-ink-muted">{post.subtitle}</p>}
-        {post.author_name && <p className="mt-8 text-sm text-ink-subtle">By <span className="font-semibold text-ink">{post.author_name}</span></p>}
-      </header>
-
-      {/* Hero as background-image, NOT <img>. Canvas's astro hydration
-          intercepts <img> via next-image-standalone and rejects URLs that
-          lack ?alternateWidths=. Background-image on a <div> is invisible
-          to that processor. */}
-      {heroSrc && (
-        <div className="mx-auto max-w-5xl px-6">
-          <div
-            role="img"
-            aria-label={post.title}
-            className="aspect-[16/9] w-full overflow-hidden rounded-lg bg-surface-subtle bg-cover bg-center"
-            style={{ backgroundImage: `url("${heroSrc}")` }}
-          />
-        </div>
-      )}
-
-      <div className="mx-auto max-w-3xl px-6 py-12 sm:py-16">
-        <div
-          className={cn('prose prose-lg max-w-none', '[&_h2]:mt-12', '[&_p]:my-5')}
-          dangerouslySetInnerHTML={{ __html: bodyHtml }}
-        />
-      </div>
-
-      {/* Bottom CTA — props, no fetch. */}
-      <section className="bg-dark text-dark-text">
-        <div className="mx-auto max-w-3xl px-6 py-16 text-center">
-          <h2 className="text-3xl font-bold">{ctaHeading}</h2>
-          {ctaDescription && <p className="mt-4 text-lg">{ctaDescription}</p>}
-          <a href={ctaHref} className="mt-8 inline-flex items-center rounded-full bg-cta-bg-inverted px-8 py-3 font-semibold text-cta-text-inverted">{ctaLabel}</a>
-        </div>
-      </section>
-    </article>
-  );
+    rows.push(...json); // relationships are already resolved inline
+    const next = (await response.json()).links?.next?.href;
+    queryString = next ? new URL(next, 'http://source').search.slice(1) : '';
+  }
+  return rows.slice(0, max);
 };
 
-export default BlogPost;
+// Translated aliases come back without their language prefix, and the bare
+// alias is a 404. An untranslated node keeps its original address.
+export const nodeHref = ({ path }) => {
+  if (!path?.alias) return undefined;
+  const code = path.langcode;
+  return code && code === language() && code !== PRIMARY
+    ? `/${code}${path.alias}`
+    : path.alias;
+};
+
+// Media reference -> image prop. Alt, width and height belong to the reference.
+// baseUrl is needed because Workbench previews have no origin of their own.
+export const imageOf = (media, baseUrl) => {
+  const file = media?.media_image;
+  if (!file?.uri?.url) return undefined;
+  const { alt, width, height } = file.resourceIdObjMeta ?? {};
+  return {
+    src: baseUrl ? new URL(file.uri.url, baseUrl).href : file.uri.url,
+    alt: alt ?? '',
+    width,
+    height,
+  };
+};
+
+// Selection lists arrive as [{ value, label }], terms as { name }; either can
+// be empty, single or many. A term missing from `include` has no name: skip it.
+export const labelsOf = (value) =>
+  [value ?? []]
+    .flat()
+    .map((v) => (typeof v === 'object' ? (v?.label ?? v?.name ?? v?.value) : v))
+    .filter(Boolean);
 ```
 
-The matching `component.yml`:
+### `post_header`: the node's own fields, as props
+
+Split the page into parts an editor can rearrange: header, `rich_text` (the
+body), related items. Reuse the catalogue's `rich_text`; do not write a second.
+
+```jsx
+// src/components/post_header/index.jsx
+import { formatDate } from '@/lib/i18n';
+import { Image } from 'drupal-canvas';
+
+const PostHeader = ({ heading, subtitle, category, publishedDate, author, image }) => (
+  <header className="mx-auto max-w-3xl px-6 pt-16 pb-10">
+    {category && <p className="text-xs font-semibold tracking-widest text-brand-primary uppercase">{category}</p>}
+    <h1 className="mt-4 text-4xl leading-tight font-bold sm:text-5xl">{heading}</h1>
+    {subtitle && <p className="mt-5 text-xl leading-relaxed text-ink-muted">{subtitle}</p>}
+    {(author || publishedDate) && (
+      <p className="mt-8 text-sm text-ink-subtle">
+        {[author, publishedDate && formatDate(publishedDate)].filter(Boolean).join(' · ')}
+      </p>
+    )}
+    {image?.src && (
+      <Image src={image.src} alt={image.alt ?? ''} width={image.width} height={image.height} className="mt-10 h-auto w-full rounded-lg" />
+    )}
+  </header>
+);
+
+export default PostHeader;
+```
 
 ```yaml
-name: Blog Post
-machineName: blog_post
+# src/components/post_header/component.yml
+name: Post Header
+machineName: post_header
 status: true
-required:
-  - slug
+required: []
 props:
   properties:
-    slug:
-      title: Slug
+    heading:
+      title: Heading
       type: string
-      description: Bind to the node's Title (or Path) field via the field-link chip.
-      examples:
-        - example-post-slug
-    ctaHeading:
-      title: Cta Heading
+    subtitle:
+      title: Subtitle
       type: string
-      examples: [Ready to get started?]
-    ctaDescription:
-      title: Cta Description
+    category:
+      title: Category
       type: string
-    ctaLabel:
-      title: Cta Label
+    publishedDate:
+      title: Published Date
       type: string
-      examples: [Contact Sales]
-    ctaHref:
-      title: Cta Href
+    author:
+      title: Author
       type: string
-      examples: [/contact-sales]
+    image:
+      title: Image
+      type: object
+      $ref: json-schema-definitions://canvas.module/image
 slots: {}
+```
+
+The body goes through `rich_text` as a `contentMediaType: text/html` prop,
+rendered with `dangerouslySetInnerHTML` inside `prose`. Bind `processed`, never
+`value`: `value` skips the text format.
+
+### `post_list`: other nodes, fetched
+
+One component for the index page and for "related" (`limit: 3` plus
+`currentUrl`). Call the hooks in `index.jsx` and hand the client to the helper.
+
+```jsx
+// src/components/post_list/index.jsx
+import { fetchContent, imageOf, labelsOf, nodeHref } from '@/lib/content';
+import { formatDate, language, t } from '@/lib/i18n';
+import { Image } from 'drupal-canvas';
+import { useJsonApiClient, useSiteContext } from 'drupal-canvas/react';
+import useSWR from 'swr';
+
+// Ask only for what a card shows. The relationship itself (hero_image) must be
+// in the list, or the link to the image is dropped. The second sort key keeps
+// pages stable when dates tie. When category is a taxonomy term, also add
+// 'category' to include and 'taxonomy_term--<vocabulary>': ['name'] to fields.
+const CARD = {
+  fields: {
+    'node--blog_post': ['title', 'path', 'published_date', 'category', 'hero_image'],
+    'media--image': ['media_image'],
+    'file--file': ['uri'],
+  },
+  include: ['hero_image.media_image'],
+  sort: [['published_date', 'DESC'], ['title', 'ASC']],
+};
+
+const PostList = ({ heading, limit, currentUrl }) => {
+  const client = useJsonApiClient();
+  const site = useSiteContext();
+  // One extra, in case the current page is among them.
+  const max = limit ? limit + 1 : undefined;
+  const { data, error } = useSWR(
+    client ? ['blog_post-cards', max, language()] : null,
+    () => fetchContent(client, 'node--blog_post', { ...CARD, max }),
+  );
+
+  if (error) return <p className="px-6 py-16 text-center">{t('These posts could not be loaded.')}</p>;
+  if (!data) return <div aria-busy="true" className="min-h-96" />;
+  const posts = data.filter((post) => !currentUrl || nodeHref(post) !== currentUrl).slice(0, limit || undefined);
+  if (!posts.length) return null;
+
+  return (
+    <section className="mx-auto max-w-6xl px-6 py-16">
+      {heading && <h2 className="mb-8 text-3xl font-bold">{heading}</h2>}
+      <ul className="grid gap-8 md:grid-cols-3">
+        {posts.map((post) => {
+          const image = imageOf(post.hero_image, site?.baseUrl);
+          return (
+            <li key={post.id}>
+              <a href={nodeHref(post)} className="group block">
+                {image && (
+                  <Image src={image.src} alt={image.alt} width={image.width} height={image.height} className="aspect-video w-full rounded-lg object-cover" />
+                )}
+                <p className="mt-4 text-xs uppercase">{labelsOf(post.category).map(t).join(', ')}</p>
+                <h3 className="mt-2 text-xl font-semibold group-hover:underline">{post.title}</h3>
+                {post.published_date && <p className="mt-2 text-sm">{formatDate(post.published_date)}</p>}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+};
+
+export default PostList;
+```
+
+```yaml
+# src/components/post_list/component.yml
+name: Post List
+machineName: post_list
+status: true
+required: []
+props:
+  properties:
+    heading:
+      title: Heading
+      type: string
+    limit:
+      title: Limit
+      type: integer
+    currentUrl:
+      title: Current Url
+      type: string
+slots: {}
+```
+
+Before writing the render code, run the exact request once in a terminal and
+read the field names from the answer. A wrong `include` returns a 400 whose
+`detail` lists the valid names:
+
+```bash
+curl -sg '<source>/api/node/blog_post?include=hero_image.media_image&page[limit]=1' | jq '.errors // .data[0]'
 ```
 
 ---
 
-## Content template (auto-binding)
+## Content template (field bindings)
 
-So editors don't type slugs manually, add `content-templates/node.<bundle>.full.json` that auto-fills `slug` from the entity's `path.alias` (the component already handles the `/blog/` prefix):
+`npx canvas agents-context content-templates` writes
+`.agents/drupal-canvas/prop-sources.json`: the valid binding for every prop of
+every component, per bundle. Run it after the components are on Source, and copy
+expressions from it instead of composing them; the separators are special
+characters.
+
+`content-templates/node.<bundle>.full.json`:
 
 ```json
 {
@@ -518,24 +549,65 @@ So editors don't type slugs manually, add `content-templates/node.<bundle>.full.
   "bundle": "blog_post",
   "viewMode": "full",
   "elements": {
-    "main": {
-      "type": "js.blog_post",
+    "post-header": {
+      "type": "js.post_header",
       "props": {
-        "slug": {
+        "heading": {
           "sourceType": "entity-field",
-          "expression": "ℹ︎␜entity:node:blog_post␝path␞␟alias"
+          "expression": "ℹ︎␜entity:node:blog_post␝title␞␟value"
         },
-        "ctaHeading": "Ready to get started?",
-        "ctaDescription": "One sentence of real site copy for the closing call to action.",
-        "ctaLabel": "Contact Sales",
-        "ctaHref": "/contact-sales"
+        "subtitle": {
+          "sourceType": "entity-field",
+          "expression": "ℹ︎␜entity:node:blog_post␝subtitle␞␟value"
+        },
+        "publishedDate": {
+          "sourceType": "entity-field",
+          "expression": "ℹ︎␜entity:node:blog_post␝published_date␞␟value"
+        },
+        "author": {
+          "sourceType": "entity-field",
+          "expression": "ℹ︎␜entity:node:blog_post␝author_name␞␟value"
+        },
+        "image": {
+          "sourceType": "entity-field",
+          "expression": "ℹ︎␜entity:node:blog_post␝hero_image␞␟entity␜␜entity:media:image␝media_image␞␟{src↠src_with_alternate_widths,alt↠alt,width↠width,height↠height}"
+        }
+      }
+    },
+    "post-body": {
+      "type": "js.rich_text",
+      "props": {
+        "content": {
+          "sourceType": "entity-field",
+          "expression": "ℹ︎␜entity:node:blog_post␝body␞␟processed"
+        }
+      }
+    },
+    "related-posts": {
+      "type": "js.post_list",
+      "props": {
+        "heading": "Related posts",
+        "limit": 3,
+        "currentUrl": { "sourceType": "host-entity-url", "absolute": false }
       }
     }
   }
 }
 ```
 
-Validates locally with `npx canvas validate`. **Push via CLI is blocked on Acquia Source** — the `page_template:administer` route rejects client-credentials OAuth. Author it via the Drupal admin UI (Structure → Canvas → Content templates) or use a user-delegated `CANVAS_ACCESS_TOKEN`. Either way, keep the JSON file as source of truth.
+- **Category.** Binding a `list_string` field's `value` gives the stored key, not
+  the label. Model categories as a taxonomy reference and bind the term name
+  (`␝category␞␟entity␜␜entity:taxonomy_term␝name␞␟value`), or map the key to a
+  label in `post_header`.
+- **Required props** of a reused component (`rich_text` often has `width`) need a value here too.
+- **Validate** with `npx canvas validate`.
+- **Deploying it.** `canvas push` can carry templates when the OAuth client has
+  the `canvas:content_template` scope. Results across our runs are mixed: one
+  succeeded, one was refused. Check the scope, try **once** with
+  the narrow push from Step 8 minus `--no-content-templates`, and
+  on `invalid_scope` or "authentication method is not allowed" use the admin UI
+  (Structure → Canvas → Content templates). Either way the JSON file stays the
+  source of truth.
 
 ---
 
@@ -543,14 +615,13 @@ Validates locally with `npx canvas validate`. **Push via CLI is blocked on Acqui
 
 Before declaring Step 4c done:
 
-- [ ] Every entry in `recon/content-types.json` exists on Source as a content type. Verify via `ReadMcpResourceTool `drupal://content-types/<bundle>` (or `list_entities` if resources are unsupported)`.
-- [ ] Every URL in each bundle's scrape set has a published node. Verify via `list_entities(entity_type="node", bundle="<bundle>")` count.
+- [ ] `python3 scripts/content_api_check.py --site <source-public-url> --bundle <bundle> --expected <nodes imported>` exits 0 for every bundle. It reads the site **as a visitor**, so it catches what `list_entities` (signed in) cannot: unpublished or hidden nodes, missing aliases, broken image paths, and body text that never reaches the served HTML.
+- [ ] Every entry in `recon/content-types.json` is listed by `GET <source>/api`.
 - [ ] Every node has a path alias matching its source URL.
-- [ ] Every node's hero_image (and author_photo if scraped) is `{target_id: <mid>}` referencing a real media entity.
-- [ ] The bundle's React component, mounted with a representative slug, renders title + subtitle + hero + body + author + CTA in Workbench without console errors.
-- [ ] The component's only network calls are `GET /api/node/<bundle>` (200) and `GET /api/media/image/<uuid>?include=…` (200 per visible hero/author photo). Zero 400/503/HTML responses.
+- [ ] Every node's image fields are `{target_id: <mid>}` referencing a real media entity with alt text (empty only when decorative).
+- [ ] The node page makes **no** request for its own content. `post_list` makes one request per 50 nodes, and none per image. Zero 400/503/HTML responses.
 - [ ] Console is clean: no "Responsive image generation failed", no "Unexpected token '<'", no `/canvas/template/.../component/null/...` 303s.
-- [ ] The content template JSON file exists, validates clean, and (if deployed) renders the component automatically when an editor views a node.
+- [ ] The content template validates clean, is deployed, and one node per bundle was opened **logged out**.
 
 ---
 
@@ -571,15 +642,17 @@ A field log of every bug from this session, with the exact symptom and the fix. 
 
 ### JSON:API fetch
 
-- **`/api/node/<bundle>?include=hero_image.field_media_image` → 400**: the nested include path is wrong for this install. Try `media_image` (Canvas custom) instead of `field_media_image`. If both fail (common), drop the include and fetch media separately.
-- **`/api/node/<bundle>?include=hero_image,author_photo` → 400**: combining two relationships fails if one of them has no value on any node. Pick one or split into two requests.
-- **`/api/node/<bundle>?filter[path.alias]=...` → 503**: filtering on path alias forces a slow JOIN. Fetch the bare collection and match client-side.
-- **`getResourceByPath('/blog/<slug>')` → HTML response, "Unexpected token '<'"**: the JsonApiClient wrapper hits an endpoint that doesn't exist on this install (or returns the login page). Use plain `fetch()` for direct API access and explicit error handling.
-- **`?sort=-published_date` → 400**: JSON:API can reject sort params on datetime fields. Sort client-side after fetching.
+- **`?include=<field>.field_media_image` → 400**: wrong field name, not a platform limit. On Source the file field on image media is `media_image`. `include=<field>.media_image` returned 200 on all 7 bundles tested across 3 sites, also with several includes and with empty ones. The 400's `detail` lists the valid names: read it, and keep it with the lesson. (This entry once said "drop the include", which cost every later build one extra request per image.)
+- **Only 50 nodes, or "not found" for older ones**: a collection answers at most 50 rows whatever `page[limit]` says. Follow `links.next` until it is gone.
+- **`?filter[path.alias]=...` → 503**: still true on every site tried. You should not need it: the node's own page has its fields bound.
+- **`getResourceByPath('/blog/<slug>')` → HTML response, "Unexpected token '<'"**: the router endpoint is not there on every install. Not needed either, for the same reason.
+- **Date filters that silently match everything**: `created` and `changed` compare as UNIX timestamps, so an ISO date there matched all 89 posts. Custom date fields are the opposite: they need the ISO date. Compare the count with and without the filter.
+- **A node changed but the list did not**: visitor responses are cached by the CDN per exact URL, for up to a year on three of four sites checked. Unknown parameters return 400, so to look past the cache change something harmless, such as the order of `fields`.
+- **A French card opens a 404**: translated aliases come back without `/fr`. Link through `nodeHref()`.
 
 ### Image rendering
 
-- **"Responsive image generation failed. To fix this: 1. Provide a custom `loader` function, or 2. Ensure your image `src` includes an `alternateWidths` query parameter"**: Canvas's `next-image-standalone` wraps every `<img>` tag and requires the param. Two paths: (1) render as CSS `background-image` on a `<div>` (the processor only targets `<img>`), or (2) provide a custom loader if you genuinely need responsive images.
+- **"Responsive image generation failed"**: older `drupal-canvas` versions required an `alternateWidths` parameter on every image. From 0.7.1 `<Image>` takes plain URLs, and bound images carry the parameter (`src_with_alternate_widths`). Upgrade; only if you cannot, draw the image as a CSS `background-image` with `role="img"` and the **stored alt text** as `aria-label`.
 - **`Request URL: …/canvas/template/<entity>/<bundle>/<view_mode>/<id>/component/null/sites/default/files/...`**: Canvas's template-asset rewriter intercepted a relative URL because the component-instance ID was unknown (`null`). The 303 redirect goes nowhere useful. Fix: always use absolute Source URLs (prepend `drupalSettings.canvasData.v0.baseUrl`).
 - **Hero shows as a gray placeholder**: the `heroSrc` is non-null but the URL fails to load. Most often the URL is a `public://` stream URI that needs translation, or the URL is relative and the iframe origin is `about:srcdoc`. Translate stream wrappers and force absolute URLs.
 - **`<svg> attribute width: Expected length, "auto"`** errors: these come from the Drupal Gin admin theme SVG icons, not your component. Ignore.
@@ -591,9 +664,9 @@ A field log of every bug from this session, with the exact symptom and the fix. 
 
 ### Content templates
 
-- **`canvas push --include-content-templates true` → `invalid_scope` or "The used authentication method is not allowed on this route"**: client-credentials OAuth is blocked on the `page_template:administer` route. Use the admin UI or a user-delegated `CANVAS_ACCESS_TOKEN`.
-- **Editor binds slug to Title and the page shows "No blog post found at /blog/How to Level Up..."**: the matcher only checked `path.alias`. Add fallbacks for title (case-insensitive), NID, and fuzzy suffix so any field binding resolves.
-- **The field-link chip on an image prop only offers "Alternative text", "Title", "Media"**: stored leaf properties, not the computed file URL. Use `$ref: json-schema-definitions://canvas.module/image` for image props; Canvas resolves the media reference to a full image schema. If the chip dropdown still doesn't include the field, fall back to the SWR fetch by slug (already covered).
+- **`canvas push` with content templates → `invalid_scope` or "The used authentication method is not allowed on this route"**: the OAuth client lacks the `canvas:content_template` scope, or the site refuses client credentials there. Try once, then use the admin UI.
+- **"No post found" on a node page**: the component looks its own node up by slug. Bind the fields instead.
+- **The field-link chip on an image prop only offers "Alternative text", "Title", "Media"**: stored leaf properties, not the computed file URL. Use `$ref: json-schema-definitions://canvas.module/image` for image props; Canvas resolves the media reference to a full image schema. If the chip still doesn't offer the field, copy the expression from `prop-sources.json`.
 
 ### Environment
 

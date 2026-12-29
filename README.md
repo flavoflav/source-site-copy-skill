@@ -24,7 +24,7 @@ When the skill finishes a clean run on an Acquia Source Canvas project:
 
 - Components pushed and validated
 - `main-nav` and `footer-nav` menus created and published, serving via JSON:API
-- Canvas pages assembled via Source MCP with components in the right order, image props as scalar MIDs, and `menuMachineName` bindings wiring navigation and footer to the live menus
+- Canvas pages pushed with the CLI from a staged copy, with components in the right order, images linked to the Source media library, and `menuMachineName` bindings wiring navigation and footer to the live menus
 - Published pages, ready to serve
 
 Editors can log in, edit a menu item, swap an image, change body copy, and see it reflected immediately. Nothing is hardcoded into static HTML.
@@ -104,7 +104,7 @@ The skill checks for each of these and stops if any are missing.
 
 1. **A Canvas or Nebula project** to work in (existing or freshly scaffolded — the skill won't initialize from nothing).
 2. **A clean git working tree.** The skill commits after every batch and refuses to start on dirty state. This is its only recovery path from a destructive sync command.
-3. **Source MCP connected** with these seven tools available: `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`. Required for any Acquia Source target — there is no CLI fallback that works reliably.
+3. **Source MCP connected** with these seven tools available: `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`. Required for any Acquia Source target: media, menus and publishing depend on it.
 4. **Run from inside a Nebula-created local project directory** — the dependent Acquia Source authoring skills ship with that scaffolding. If you're not in a Nebula project, see [Installation](#installation) for the manual fallback.
 5. **The live site URL.** Publicly accessible, or accessible from wherever `agent-browser` is running.
 
@@ -175,7 +175,7 @@ Eight numbered steps plus two preflight gates. Each step writes its output to di
 
 ### Step 0 — Identity check and lazy sub-skill loading
 
-The skill confirms it is inside a Nebula project (otherwise it stops and asks you to scaffold one), records the `regions/` and Source-vs-Workbench-only flags, then loads sub-skills only at the step that first needs them. The remote flag determines the push contract in Step 8. Step 0.5 copies the skill's `scripts/` into the project and runs `scripts/selftest.sh`, which lints every script and proves the scorer on known-answer images before any capture.
+The skill confirms it is inside a Nebula project (otherwise it stops and asks you to scaffold one), records the header/footer mechanism (`page-templates/`) and Source-vs-Workbench-only flags, then loads sub-skills only at the step that first needs them. The remote flag determines the push contract in Step 8. Step 0.5 copies the skill's `scripts/` into the project and runs `scripts/selftest.sh`, which lints every script and proves the scorer on known-answer images before any capture.
 
 ### Step 0.5 — Preflight
 
@@ -224,7 +224,7 @@ Source's CLI media-upload endpoint is unreliable at scale. The skill never uses 
 2. **Download** — pull every asset to `public/media/<role>/`, validate each (size, magic bytes, not an HTML error page). `vips` handles SVG → PNG/WebP/AVIF conversion since Source rejects SVG.
 3. **Upload via Source MCP** — for every validated file, `create_media` (returns target_id MID + signed upload URL), `curl -X PUT` the bytes, save mapping to `recon/media-target-ids.json` after every batch.
 
-After this step, every image is referenced by a Source MID, not a remote URL. A grep-based sanity check verifies no `https://`, `data:`, or placeholder URLs remain in page JSON.
+After this step, every image has a Source MID on record. A grep-based sanity check verifies no `https://`, `data:`, or placeholder URLs remain in page JSON.
 
 ### Step 4b — Menus on Source (before components)
 
@@ -243,7 +243,7 @@ Fixed build order: navigation → footer → other common → shared → unique.
 
 The navigation component uses a three-source pattern with strict priority:
 
-1. **Drupal menu** by `menuMachineName` — production source, read via `useSWR + JsonApiClient.getResource + sortMenu`
+1. **Drupal menu** by `menuMachineName` — production source, read via `useSWR + useJsonApiClient().getResource + sortMenu`
 2. **`itemsJson` prop** — optional, carries structure (icons, column blurbs) Drupal's menu model can't represent
 3. **`FALLBACK_LINKS` constant** — keeps Workbench previews from going blank
 
@@ -251,9 +251,9 @@ After each batch, `npm run code:fix && npx canvas validate`. Errors get fixed im
 
 ### Step 6 — Assemble pages
 
-Each page gets a JSON file: navigation first (`menuMachineName: "main-nav"`), content components in live-site order, footer last (`menuMachineName: "footer-nav"`). Image props look up MIDs from `recon/media-target-ids.json`.
+Each page gets a JSON file: content components in live-site order. Navigation and footer are in the page template, not in the page. Images keep their local path; their MIDs are added from `recon/media-target-ids.json` when the pages are staged for the push.
 
-Pages and regions are generated with the shipped `scripts/pagelib.py`, whose `node()`/`emit()` helpers enforce the parent-before-child element order Canvas validation requires. Chrome (navigation, footer) is authored once in `regions/` when the project has them.
+Pages and page templates are generated with the shipped `scripts/pagelib.py`, whose `node()`/`emit()` helpers enforce the parent-before-child element order Canvas validation requires. Chrome (navigation, footer) is authored once in `page-templates/`, one template per distinct header and footer.
 
 ### Step 7 — Visual diff loop
 
@@ -271,13 +271,12 @@ After commit, validate everything (`npx canvas validate` must show `succeeded` f
 
 **On Acquia Source:**
 
-- **Components** push via `npx canvas push --yes --include-pages false --include-content-templates false`
-- **Pages** assemble via Source MCP: `create_canvas_page` → `batch_add_components_to_page` (one batch per page) → `publish_canvas_page`
-- **Image props** in the batch take a scalar MID integer (`backgroundImage: 371`), not `{target_id: 371}`
-- **Component IDs** must be `js.`-prefixed (`js.navigation`, not `navigation`)
-- **Slotted children** use batch-scoped `temp_id` references
+- **Components** push via `npx canvas push --yes --no-pages --no-content-templates --no-page-templates`
+- **Pages** push from a folder prepared by `scripts/stage_pages.py`, which fills in page ids and media ids; one page first, then the rest. New pages arrive unpublished; `publish_canvas_page` makes them live. See `references/push-pages.md`
+- **Older CLI (before 0.26)**: pages assemble via Source MCP, `create_canvas_page` → `batch_add_components_to_page` → `publish_canvas_page`
+- **Header and footer** go into the site's default page template via Source MCP (`set_page_variant_layout`)
 
-**Forbidden on Source:** `canvas push --include-pages`, `canvas reconcile-media`, `canvas pull` with uncommitted local work.
+**Forbidden on Source:** a plain `canvas push` (it includes pages and page templates, and deletes templates and components the project lacks), pushing pages from the project folder instead of the staged copy, `canvas pull` with uncommitted local work.
 
 **On local-only Canvas:** `npx canvas push --yes` for both components and pages, `canvas reconcile-media` for media if needed.
 
@@ -323,7 +322,7 @@ Yes. Artifacts at each step persist to disk, so you can start at Step 1 and stop
 Talk to the skill about it. The targets are asked for at the start and stored in `recon/viewports.json`; change a number there and the affected pages are checked again.
 
 **How is this different from a manual site copy?**
-The mechanical parts are similar. The difference is the contracts that make a Source-side copy actually ship: menus before components, MCP for pages and media, components-only via CLI, scalar MIDs in batch calls, dual-source navigation wiring. Those are what partners most often get wrong on a first engagement.
+The mechanical parts are similar. The difference is the contracts that make a Source-side copy actually ship: menus before components, MCP for media, menus and publishing, components and pages via CLI from a staged copy that carries page and media ids, dual-source navigation wiring. Those are what partners most often get wrong on a first engagement.
 
 ---
 
