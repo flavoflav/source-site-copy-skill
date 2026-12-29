@@ -27,6 +27,7 @@ def rgb_hex(v):
 
 def load(bp):
     for p in sorted(SPEC.glob(f'*.{bp}.json')):
+        if '.wb.' in p.name: continue          # a build capture is not a live page
         yield p.stem.split('.')[0], json.loads(p.read_text())
 
 def histogram(bp):

@@ -45,6 +45,10 @@ here so the reasoning next to each one survives.
 | `tokens_histogram.py` | Measured tokens with usage counts. |
 | `fingerprint.py` | Groups sections by structural shape → catalog proposal. |
 | `spec_conform.py` | Numeric conformance: the Step 5 gate and Step 7 layout ledger. |
+| `component_gate.py` | **The Step 5 gate in one command**: captures the gate page into `recon/gate/<component>/`, pairs the live and build sections, runs `spec_conform.py`, scores both bands with `parity.sh` and the blank control, and keeps `recon/components.json`. `status` lists what is left. |
+| `dump_bundle.sh` + `dump_article.js` | Step 4c and 4d: the paced, resumable dump of content-type pages (and a live site's own translations) for `extract_blog.py`. Uses `live.sh` like every other live request. |
+| `guard.py` | The rules that used to be prose, enforced: a git pre-commit hook that keeps each fleet role inside its own files (`recon/owners.json`), and a Claude Code command hook that refuses `canvas pull`, a push without `--no-pages`, and tree-wide git commands during a fleet. |
+| `handback.py` | Checks and merges what fleet agents hand back (`recon/handback/<role>.json`): findings grouped by file, most reported first. |
 | `ceiling.sh` | **Reproducibility ceiling.** Run once per site before any diffing. |
 | `parity.sh` | **The** scorer — page score and both controls call this one function. |
 | `ink.py` | Ink-vs-box diagnostic; the first rung of the Step 7 ladder. |
@@ -257,13 +261,13 @@ One script, two uses. **Step 5 component gate:** live spec of one section vs Wor
 | `--sections-only` for the Step 7 ledger | Section counts and heights only — the cheap pass that catches a cascade before any pixel work. |
 | Default tolerance 2px (Step 5), 8px (ledger) | Tight enough to catch a real delta, loose enough to ignore sub-pixel rounding. |
 
-**Step 5 gate usage.** Render the component in the Workbench preview with the same props as the live instance (real copy, real image MIDs), apply the capture contract, run `spec_extract.js` against the preview document, then:
+**Step 5 gate usage.** Put the component on its gate page with the same props as the live instance (real copy, real images), then let `component_gate.py` do the rest. It captures that page under the capture contract, finds the build section that renders the live one (by its text, then by structure; `--wb-section M` overrides), and runs this script on the pair:
 
 ```bash
-python3 scripts/spec_conform.py recon/spec/home.desktop.json /tmp/wb-heroBanner.json --section 1 --tol 2
+python3 scripts/component_gate.py heroBanner home            # runs: spec_conform.py <live spec> <build spec> --section N --wb-section M --tol 2
 ```
 
-Exit 0 = numerically conformant; go to the pixel gate. Non-zero = the list *is* the fix list, in order. The first `SIZE` or `MISSING` finding at the shallowest depth is the one to fix first; everything below it is usually a consequence. Desktop only: the second pass of Step 7 checks the other sizes.
+No findings = numerically conformant; the same command then scores the two bands. Findings = the list *is* the fix list, in order, also kept in `recon/gate/<component>/conform.txt`. The first `SIZE` or `MISSING` finding at the shallowest depth is the one to fix first; everything below it is usually a consequence. Desktop only: the second pass of Step 7 checks the other sizes.
 
 **Step 7 ledger usage.** `python3 scripts/spec_conform.py recon/spec/<slug>.desktop.json recon/spec/<slug>.wb.desktop.json --sections-only` replaces `layout_ledger.py`. Same alignment, same tolerance, one extraction function on both sides. Drop `--sections-only` to get the full per-element list for the page when the pixel diff flags a band — it names the element and the property, which is faster than reading a diff image.
 

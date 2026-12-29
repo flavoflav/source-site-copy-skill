@@ -130,6 +130,16 @@ def bands(spec, hdr, ftr):
     return out, ((ftr['y'] - prev) if (ftr and prev is not None) else None)
 
 def heroes(slug):
+    # The capture's own list covers the whole document (raw_extract.js). The HTML
+    # dump is <main> only, so it is the fallback for captures taken before that.
+    raw = Path('recon/raw') / f'{slug}.json'
+    if raw.exists():
+        try:
+            listed = json.loads(raw.read_text()).get('pictures')
+        except ValueError:
+            listed = None
+        if isinstance(listed, list):
+            return listed
     p = HTML / f'{slug}.html'
     if not p.exists(): return []
     html = p.read_text(errors='replace'); out = []

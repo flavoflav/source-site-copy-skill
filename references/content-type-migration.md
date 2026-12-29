@@ -54,7 +54,7 @@ After every `create_content_type` / `batch_add_fields_to_content_type`, read the
 ReadMcpResourceTool(server="<the Source MCP server>", uri="drupal://content-types/<bundle>") — if the server reports no resource support, verify with `list_entities` on a test node instead
 ```
 
-Look for each field you intended to add in the `properties` object. The `body` field has `format: enum` listing the allowed text formats (e.g. `filtered_html`, `plain_text`) — use whichever value JSON:API will accept for the install. Prefer `canvas_html_block` where it is listed: on one install other formats printed the HTML tags on Source (`filtered_html` in the examples below is the fallback). Multilingual copies also need the language parameter on every fetch; see [translation.md](translation.md).
+Look for each field you intended to add in the `properties` object. The `body` field has `format: enum` listing the allowed text formats (e.g. `filtered_html`, `plain_text`) — use whichever value JSON:API will accept for the install. Use `canvas_html_block` where it is listed, as the examples below do: on one install other formats printed the HTML tags on Source, and a translated copy cannot be repaired afterwards. `filtered_html` is the fallback only where `canvas_html_block` is not offered (`BODY_FORMAT=filtered_html`). Multilingual copies also need the language parameter on every fetch; see [translation.md](translation.md).
 
 If a field is missing or has the wrong type, re-call `add_field_to_content_type` or `update_field_config` to fix it before importing nodes. Re-imports are cheap; data migrations after the fact are not.
 
@@ -71,80 +71,22 @@ Run this in **two stages**, and keep them separate — it is the difference betw
 
 ### Stage 1 — render & dump HTML
 
-```js
-// scripts/dump-<bundle>-html.mjs — render each URL, resolve URLs, stamp rendered
-// image dimensions, and write the article HTML. NO field extraction here.
-import { chromium } from 'playwright';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+> **Ships as [`scripts/dump_bundle.sh`](../scripts/dump_bundle.sh)**, with the page-side code in
+> [`scripts/dump_article.js`](../scripts/dump_article.js). The Playwright listing that used to sit here has been
+> removed: it kept its own delay loop, so it neither saw nor started the cooldown in `recon/.live-blocked`, and a
+> block earned by this crawl was invisible to every other live script.
 
-const OUT = `recon/${process.env.BUNDLE || 'blog'}/html`;   // one dump dir per bundle
-mkdirSync(OUT, { recursive: true });
-
-async function dump(browser, url) {
-  const slug = url.replace(/\/$/, '').split('/').pop();
-  const page = await browser.newPage({ viewport: { width: 1280, height: 1200 } });
-  try {
-    const res = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-    if (res && !res.ok()) return { slug, ok: false, status: res.status(), error: `HTTP ${res.status()}` };
-    await page.waitForLoadState('load', { timeout: 60000 }).catch(() => {});
-    // Force lazy images to load + scroll the page so body imgs paint.
-    await page.evaluate(() => {
-      document.querySelectorAll('img[loading="lazy"]').forEach((i) => (i.loading = 'eager'));
-    });
-    for (let y = 0; y < 8; y++) {
-      await page.evaluate((s) => window.scrollTo(0, s), y * 800);
-      await page.waitForTimeout(150);
-    }
-
-    // The browser's only job: resolve URLs to absolute, stamp each <img> with its
-    // rendered naturalWidth/Height (bs4 can't compute these), tag the root with the
-    // source URL, and hand back the article HTML. Field extraction is Stage 2.
-    const html = await page.evaluate(() => {
-      const abs = (u) => { try { return new URL(u, location.href).href; } catch { return u; } };
-      document.querySelectorAll('img').forEach((img) => {
-        const src = abs(img.currentSrc || img.src);
-        if (src) img.setAttribute('src', src);
-        img.setAttribute('data-nw', String(img.naturalWidth || 0));
-        img.setAttribute('data-nh', String(img.naturalHeight || 0));
-        img.removeAttribute('srcset');
-        img.removeAttribute('sizes');
-      });
-      document.querySelectorAll('a[href]').forEach((a) => a.setAttribute('href', abs(a.getAttribute('href'))));
-      const scope = document.querySelector('article') || document.querySelector('main') || document.body;
-      scope.setAttribute('data-src-url', location.href);
-      return scope.outerHTML;
-    });
-
-    writeFileSync(`${OUT}/${slug}.html`, html);
-    return { slug, ok: true };
-  } catch (err) {
-    return { slug, ok: false, error: err.message };
-  } finally {
-    await page.close();
-  }
-}
-
-const urls = process.argv.slice(2);
-const browser = await chromium.launch({ headless: true });
-// One page at a time, 5 s apart: this walks every node on the live site, and a
-// faster crawl gets the IP blocked. Dumped pages are skipped, so a re-run resumes.
-const DELAY = Number(process.env.LIVE_DELAY ?? 5) * 1000;
-let misses = 0;
-for (const u of urls) {
-  if (existsSync(`${OUT}/${u.replace(/\/$/, '').split('/').pop()}.html`)) continue;
-  const r = await dump(browser, u);
-  console.log(r.ok ? 'OK' : 'ERR', r.slug, r.error || '');
-  misses = r.ok || [404, 410].includes(r.status) ? 0 : misses + 1;
-  if ([429, 503].includes(r.status) || misses >= 3) {
-    console.error('STOP: the live site is refusing requests. Wait, then re-run to resume.');
-    process.exitCode = 75; break;
-  }
-  await new Promise((ok) => setTimeout(ok, DELAY));
-}
-await browser.close();
+```bash
+jq -r '.[].url' recon/<bundle>/index.json > recon/<bundle>/urls.txt     # or any file with one URL per line
+scripts/dump_bundle.sh <bundle> recon/<bundle>/urls.txt
 ```
 
-Call with the list of URLs as args, or refactor to read from `recon/<bundle>/index.json`. This writes `recon/<bundle>/html/<slug>.html` per node — resolved, dimension-stamped, ready for Stage 2.
+It loads each page through `live.sh` (one at a time, `LIVE_DELAY` apart across all sessions, stop on a refusal, exit
+75 and a 30 minute cooldown that the other live scripts honour), wakes delayed scripts, scrolls through so lazy
+images load, and writes `recon/<bundle>/html/<slug>.html`: URLs resolved to absolute, every `<img>` stamped with its
+rendered `data-nw`/`data-nh`, scripts and styles removed, the root tagged with `data-src-url`. Pages that are already
+dumped are skipped, so running it again resumes. Gone pages are listed in `recon/<bundle>/dead.txt`. Two URLs that end
+in the same slug are refused before any request, because their files would overwrite each other.
 
 ### Stage 2 — extract fields with BeautifulSoup
 
@@ -220,13 +162,17 @@ Generate a node payload per scraped post. Key rules:
 - **Entity references** use `{target_id: <mid>}` for single-value, `[{target_id: <mid>}, ...]` for multi-value.
 - **Never set an imported node back to `draft`.** Once a live node has a draft revision, later API and MCP edits to it are refused until someone resolves it in the admin UI.
 - **`moderation_state: 'published'`** to publish on create; omit (or set `'draft'`) to keep unpublished.
-- **`path: { alias: '/<bundle>/<slug>' }`** to set the URL alias.
+- **`path: { alias: '<the live path>' }`** to set the URL alias: the node keeps the address it has on the live site.
 
 ```js
 // scripts/build-import-payload.mjs
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const BUNDLE = process.env.BUNDLE || 'blog';
+// The text format the schema lists. Another one can print the HTML tags on Source.
+const FORMAT = process.env.BODY_FORMAT || 'canvas_html_block';
+// A node keeps the address it has on the live site (Stage 1 records it as data-src-url).
+const aliasOf = (d) => (d.url ? new URL(d.url).pathname.replace(/\/$/, '') : `/${BUNDLE}/${d.slug}`);
 const HERO_MIDS = JSON.parse(readFileSync(`recon/${BUNDLE}/media-target-ids.json`));
 const CATEGORY = JSON.parse(readFileSync(`recon/${BUNDLE}/category-map.json`));
 const MONTHS = { January: '01', February: '02', March: '03', April: '04', May: '05', June: '06', July: '07', August: '08', September: '09', October: '10', November: '11', December: '12' };
@@ -244,9 +190,9 @@ for (const f of readdirSync(`recon/${BUNDLE}/raw`).filter((f) => f.endsWith('.js
   const node = {
     title: d.title,
     moderation_state: 'published',
-    body: { value: d.bodyHtml, format: 'filtered_html' },
+    body: { value: d.bodyHtml, format: FORMAT },
     category: CATEGORY[d.slug],
-    path: { alias: `/blog/${d.slug}` },
+    path: { alias: aliasOf(d) },
   };
   if (d.subtitle) node.subtitle = d.subtitle;
   if (d.author?.name) node.author_name = d.author.name;

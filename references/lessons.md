@@ -13,7 +13,8 @@ a +7.5% height error, and an agent caught it only by measuring.
 
 - `[rule]` **Pace every live request; stop at the first refusal.** 5 parallel
   requests against a WordPress site with Wordfence got the IP dropped for the
-  rest of the session. `live.sh`, `fetch_list.py` and `sitemap.py` enforce it.
+  rest of the session. `live.sh`, `fetch_list.py`, `sitemap.py` and
+  `dump_bundle.sh` enforce it, and share one cooldown.
 - `[rule]` **A sitemap URL is not proof of a page.** The same site listed 156
   event URLs; the ones opened returned 404 because events link to external
   sites. `sitemap.py` samples each group before a detail page is planned.
@@ -214,6 +215,10 @@ get the same treatment, so the build has to show the resting state.
 - `[rule]` **The page's `path` is the href the nav uses for it.** `/about-us`
   vs `/about` was found after the page was built; `path_contract.py` fails it
   before.
+- `[observed — verify]` **Hero sources are read from the whole document** (new, not yet proven on a run)**.** `recon/html`
+  holds `<main>` only, and a CMS often puts the hero band outside it, where the
+  census never saw its `<picture>`. `raw_extract.js` now lists every
+  `<picture>` and `classify.py` reads that list first.
 - `[rule]` **The runtime `img.src` inside `<picture>` is the mobile crop.** The
   desktop banner lives only in `<source srcset>`; 100% wrong-hero rate on one
   run. Both derivatives as separate props, names pinned, aspect asserted with
@@ -376,4 +381,17 @@ French run.
   reported to the orchestrator with its probe delta, not applied.
 - `[rule]` **`measure.sh` is safe under concurrency** (mkdir lock, per-process
   temp files). An earlier version shared `/tmp/parity.json` and silently lost
-  whole passes.
+  whole passes. A pass that cannot get the lock fails and says so; a lock left
+  by a killed scorer is taken over after a minute.
+- `[observed — verify]` **Ownership is enforced, not asked for** (new, not yet proven on a run)**.** The pathspec rule was
+  broken three times on one run while it was only prose. `scripts/guard.py`
+  turns the ownership table into `recon/owners.json` and a commit hook: a commit
+  names its role and may touch only that role's paths.
+- `[observed — verify]` **Gate a component with `component_gate.py`, never by hand** (new, not yet proven on a run)**.** The
+  hand-typed crop used fixed `/tmp` names, and a reused screenshot name once
+  scored a false 100. The script works in a folder of its own per component and
+  records every result in `recon/components.json`.
+- `[observed — verify]` **Agents read the agent brief, not the skill** (new, not yet proven on a run)**.** `SKILL.md` holds the
+  lead's steps too (pre-flight, capture, push); a builder that reads them spends
+  its context on work it must never do. Findings come back as
+  `recon/handback/<role>.json`, each with a probe.

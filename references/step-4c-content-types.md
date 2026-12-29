@@ -106,7 +106,7 @@ Verify by reading the schema back: `ReadMcpResourceTool(server="<the Source MCP 
 
 ### 3. Scrape content + images for every URL
 
-Do this in **two stages** (full scripts in [content-type-migration.md](content-type-migration.md#scrape-pipeline)): a browser stage that renders each URL and dumps the resolved HTML to `./recon/<bundle>/html/<slug>.html`, then a **BeautifulSoup extraction stage** (`scripts/extract_<bundle>.py`) that parses that HTML into the structured fields below. Keep extraction in bs4, not in the browser — it tolerates malformed markup, and you can re-tune a selector and re-run across the whole corpus offline without re-scraping. The fields to extract:
+Do this in **two stages** (full scripts in [content-type-migration.md](content-type-migration.md#scrape-pipeline)): a browser stage, `scripts/dump_bundle.sh <bundle> <urls-file>`, that renders each URL and dumps the resolved HTML to `./recon/<bundle>/html/<slug>.html`, then a **BeautifulSoup extraction stage** (`scripts/extract_<bundle>.py`) that parses that HTML into the structured fields below. Keep extraction in bs4, not in the browser — it tolerates malformed markup, and you can re-tune a selector and re-run across the whole corpus offline without re-scraping. The fields to extract:
 - `title` (H1)
 - `subtitle` (the deck — usually a P sibling of H1)
 - `hero` (first significant img inside `article` or `main` with naturalWidth ≥ 600)
@@ -116,7 +116,7 @@ Do this in **two stages** (full scripts in [content-type-migration.md](content-t
 - `inlineImages` (all `<img>` inside the body for follow-up upload if you want them on Source too)
 - `category` (breadcrumb or section label from the index page)
 
-The bs4 stage writes each post to `./recon/<bundle>/raw/<slug>.json`. Run the browser dump one page at a time with a delay (it is the longest crawl of the live site in this skill) — the index alone has all the URLs to walk — then run the single bs4 pass over the dumped HTML.
+The bs4 stage writes each post to `./recon/<bundle>/raw/<slug>.json`. `dump_bundle.sh` loads one page at a time through `live.sh` (it is the longest crawl of the live site in this skill, so it shares the spacing, the stop rule and the cooldown of every other live request, and running it again resumes) — the index alone has all the URLs to walk — then run the single bs4 pass over the dumped HTML. Do not write another crawler for this.
 
 The full two-stage pipeline (browser dump + the BeautifulSoup extractor with the subtitle/hero/body/author heuristics) is in [content-type-migration.md](content-type-migration.md#scrape-pipeline).
 
@@ -150,7 +150,7 @@ Build one node payload per scraped post:
 {
   title: data.title,
   moderation_state: 'published',
-  body: { value: cleanedBodyHtml, format: 'filtered_html' },
+  body: { value: cleanedBodyHtml, format: 'canvas_html_block' },   // the format the schema lists; another one can print the tags
   subtitle: data.subtitle,
   author_name: data.author?.name,
   category: data.categoryKey,
@@ -204,7 +204,7 @@ Deploying, if the user agreed to it in Step 0.5: check that the OAuth client has
 ## Verification (mandatory before Step 5)
 
 - Every entry in `recon/content-types.json` has a matching content type on Source — verify via `ReadMcpResourceTool `drupal://content-types/<bundle>` (or `list_entities` if resources are unsupported)`.
-- Every URL in the bundle's scrape inputs has a published node — verify via `list_entities`.
+- Every URL in the bundle's scrape inputs has a published node that a visitor can read — `content_api_check.py` below counts them. `list_entities` is signed in and also counts nodes nobody else can see.
 - Every node has a path alias matching its source URL (`/blog/<slug>` etc.).
 - Every node's hero_image (and author_photo, if scraped) is a `{target_id: <mid>}` referencing a real media entity — verify a sample via `list_entities(entity_type="media", filters={drupal_internal__mid: <mid>})`.
 - `python3 scripts/content_api_check.py` exits 0 for every bundle (visitor's view: count, aliases, images, body text in the served HTML).

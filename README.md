@@ -249,6 +249,8 @@ The navigation component uses a three-source pattern with strict priority:
 
 After each batch, `npm run code:fix && npx canvas validate`. Errors get fixed immediately. The skill doesn't advance to Step 6 until everything passes clean.
 
+Each component is gated once, on the page that shows most of its variants, before it is used anywhere else: `scripts/component_gate.py <component> <slug>` captures that page, checks the component's measured numbers against the live section, scores the two bands with the same scorer as Step 7, and records the result in `recon/components.json`. `scripts/component_gate.py status` shows what is still ungated.
+
 ### Step 6 — Assemble pages
 
 Each page gets a JSON file: content components in live-site order. Navigation and footer are in the page template, not in the page. Images keep their local path; their MIDs are added from `recon/media-target-ids.json` when the pages are staged for the push.
@@ -283,6 +285,12 @@ After commit, validate everything (`npx canvas validate` must show `succeeded` f
 Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdown, token counts, media counts, navigation summary, push log with timestamps. If any page misses its target at any screen size without a recorded reason, the skill is not done and loops back to Step 7.
 
 ---
+
+## Guards and fleets
+
+**Guards.** With your yes at the push-contract question, the skill installs two guards in the project (`scripts/guard.py`): a git pre-commit hook and a Claude Code command hook. They refuse `canvas pull`, a push that would send pages from the project folder, and, while several agents work one tree, any commit outside the committing agent's own files. `python3 scripts/guard.py status` shows them; `python3 scripts/guard.py uninstall` removes both and puts a previous pre-commit hook back.
+
+**Fleets.** On larger sites the skill runs several agents in one tree. Each works from `references/agent-brief.md` rather than the whole skill, commits under its role, and hands back `recon/handback/<role>.json`, which the lead merges with `scripts/handback.py merge`. `.claude/workflows/site-copy-fleet.js` in this repo is an optional Claude Code workflow for that part (Steps 5 to 7, desktop pass). It is not in the `.skill` package: copy it into `.claude/workflows/` in the project where you run Claude Code.
 
 ## What to expect during a run
 
