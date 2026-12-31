@@ -78,7 +78,7 @@ skip = ((json.load(open('recon/parity.json')) if os.path.exists('recon/parity.js
 short = L['visibleImgCount'] - skip.get('count', 0) - Wb['visibleImgCount']
 if short > 0: bad.append(f"IMAGES: live shows {L['visibleImgCount']} image(s), the build {Wb['visibleImgCount']} (left out on purpose? scripts/ledger.py skip-images)")
 if Wb['visibleImgCount'] < Wb['imgCount']: bad.append('IMAGES: ' + f"{Wb['imgCount']-Wb['visibleImgCount']} image(s) load but render nothing on wb")
-if len(Wb['duplicateImgSrcs']) > len(L['duplicateImgSrcs']): bad.append(f"duplicate assets on wb: {Wb['duplicateImgSrcs'][:3]}")
+if 'duplicateImgSrcs' in L and len(Wb['duplicateImgSrcs']) > len(L['duplicateImgSrcs']): bad.append(f"duplicate assets on wb: {Wb['duplicateImgSrcs'][:3]}")
 missing = sorted(set(L['fontsLoaded']) - set(Wb['fontsLoaded']))
 if missing: bad.append(f"fonts loaded on live but not wb: {missing} (self-host them or record a known ceiling)")
 if L.get('h1') and Wb.get('h1') and (L['h1']['size'] != Wb['h1']['size'] or L['h1']['weight'] != Wb['h1']['weight']): bad.append(f"h1 live {L['h1']['size']}/{L['h1']['weight']} wb {Wb['h1']['size']}/{Wb['h1']['weight']}")

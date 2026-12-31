@@ -1,12 +1,14 @@
 ---
 name: site-copy
 description: >-
-  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Full migration — visual clone to a match target set per screen size, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
+  Copy a live website, or build a Figma design, into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Matches a target set per screen size, and lifts dynamic content (blog posts, case studies, products) into editor-managed content types. Use whenever the user wants to copy, clone, recreate, or migrate any website or Figma file into Source, Workbench, Canvas, Nebula, or Conductor, even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "turn this Figma design into a Source site", "import all blog posts from [URL]", "make a content type for X from [URL]", a figma.com/design link to build as a site, or any request to recreate a site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
 ---
 
 # Site Copy into Acquia Source
 
 Copy **$ARGUMENTS** into Acquia Source: build it as Canvas components and pages inside the local Nebula project, verify parity in Workbench, push to Source.
+
+**If the source is a Figma link, read [references/figma.md](references/figma.md) before Step 0.5.** The frames replace the live captures: it says which steps change, and the rest of this file applies as written. Where this file says "live", read "the frame".
 
 ## The score, defined once
 
@@ -83,6 +85,7 @@ Everything else loads at the step that first needs it. A resumed run does not re
 
 | Load at | Skill | Why |
 |---|---|---|
+| Step 0.5 *(Figma)* | `references/figma.md` | building from Figma frames instead of a live site |
 | Step 1.5 | `references/step-1-structural-spec.md` | the spec extractor, histogram, fingerprint and conformance scripts |
 | Step 2 | `canvas-design-decomposition` | catalog from the structural spec + screenshots |
 | Step 3 | `canvas-styling-conventions` | token vocabulary |
@@ -620,6 +623,7 @@ Sections: project shape and target · ceiling · pages (parity, blank floor, mar
 - Git clean, commits at every batch boundary, nothing uncommitted at any sync command.
 - `recon/languages.json` records the user's answer. Multilingual: every node, page, menu link and media item is translated and published, `scripts/i18n_check.py` exits 0, and each page was read in each language.
 - `scripts/selftest.sh` passed; ceiling recorded; every page in `recon/pages.json` ends `PASS` or `STOP` at every viewport; `diff_pass.sh all --all` ran last, once.
+- *Figma:* `scripts/figma_ref.py status` exits 0; page views with no frame were checked by eye and are listed in the report. The items below about live specs, the census and the ceiling do not apply.
 - Every page has a Step 1.5 spec at every viewport; every catalog entry has Spec lines read from it; every component the pages use is `PASS`, `COVERED` or `ACCEPTED` in `recon/components.json` (`scripts/component_gate.py status` exits 0).
 - Runs over 3 pages: `recon/census.json` and `recon/bands.json` exist and the component wave preceded page assembly; chrome families were clustered on measurements; the navigation gate (≤ 2 nav components) and `path_contract.py` pass; every page's `recon/diffs/<slug>.md` carries a written read-out of its full-resolution side-by-side; hand-written prose rules pass `prose_verify.py`.
 - Navigation implements every interaction the live site has; navigation and footer read `main-nav` / `footer-nav` by `menuMachineName`; chrome lives in `page-templates/`, one per chrome family with one default, and pages contain none of it; on Source it was seen on two pages logged out.
@@ -631,4 +635,4 @@ Sections: project shape and target · ceiling · pages (parity, blank floor, mar
 
 ## Trigger phrases
 
-"Copy [url] into Workbench" · "Recreate [url] in Source" · "Site copy of [url]" · "Rebuild [url] as Source components" · "Clone [url] into Workbench" · "Match [url]'s design in Source" · "Import all blog posts / case studies from [url] into Source" · "Migrate [url]'s content into Drupal content types" · any request to recreate a live URL's design as Source components or to bring its repeatable content into Drupal content types rendered via SWR.
+"Copy [url] into Workbench" · "Recreate [url] in Source" · "Site copy of [url]" · "Rebuild [url] as Source components" · "Clone [url] into Workbench" · "Match [url]'s design in Source" · "Import all blog posts / case studies from [url] into Source" · "Migrate [url]'s content into Drupal content types" · "Turn this Figma design into a Source site" · any request to recreate a live URL's design as Source components or to bring its repeatable content into Drupal content types rendered via SWR.

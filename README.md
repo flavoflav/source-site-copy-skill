@@ -31,6 +31,16 @@ Editors can log in, edit a menu item, swap an image, change body copy, and see i
 
 ---
 
+## Building from Figma
+
+Give the skill a Figma link instead of a website address:
+
+> Use the site-copy skill and the connected Figma MCP server to turn this Figma design into an Acquia Source site: [your Figma link]. Build it locally first.
+
+The frames take the place of the live screenshots, so the build is scored against the design, and missing text or images still fail. Two things differ from a live site: targets start lower (90 at desktop), because Figma draws text differently from a browser, and screen sizes without a frame are checked by eye. Details are in `references/figma.md`.
+
+---
+
 ## Installation
 
 `site-copy` is meant to be run from inside a **Nebula-created local project directory**. The Nebula project scaffolding ships with every dependent Acquia Source authoring skill (`canvas-design-decomposition`, the full `canvas-component-*` suite, `acquia-source-canvas-pages`, the `nebula-*` skills, etc.) already installed — so the only thing you need to add is the three `.skill` bundles from this repo:
@@ -106,7 +116,7 @@ The skill checks for each of these and stops if any are missing.
 2. **A clean git working tree.** The skill commits after every batch and refuses to start on dirty state. This is its only recovery path from a destructive sync command.
 3. **Source MCP connected** with these seven tools available: `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`. Required for any Acquia Source target: media, menus and publishing depend on it.
 4. **Run from inside a Nebula-created local project directory** — the dependent Acquia Source authoring skills ship with that scaffolding. If you're not in a Nebula project, see [Installation](#installation) for the manual fallback.
-5. **The live site URL.** Publicly accessible, or accessible from wherever `agent-browser` is running.
+5. **The live site URL**, publicly accessible or accessible from wherever `agent-browser` is running. **Or a Figma design link**, with the Figma MCP server connected and a Full or Dev seat on a paid Figma plan. See [Building from Figma](#building-from-figma).
 
 ### Highly recommended local tools
 

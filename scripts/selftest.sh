@@ -126,6 +126,25 @@ PY
   gate quote g --no-capture --section 1 | grep -q '^FAIL quote on g: parity' || { echo "RULES FAIL: a component that drew nothing passed its gate"; exit 1; }
   gate status | grep -q '^FAIL *quote' || { echo "RULES FAIL: the component ledger does not show the failed gate"; exit 1; }
   if gate status > /dev/null; then echo "RULES FAIL: an ungated component was reported as done"; exit 1; fi
+  # A Figma frame as the reference: the same rules, a view with no frame is left out, and a
+  # component is compared as a picture.
+  cp recon/pages.json pages.kept
+  echo '[{"slug":"f","url":"/"}]' > recon/pages.json; printf 'Measured, not guessed\nEvery number comes from the design file\n' > f.txt
+  mkdir -p recon/screens/wb recon/render recon/gate/hero
+  vips bandjoin_const recon/screens/desktop/g.png f.png 255
+  fig () { python3 scripts/figma_ref.py "$@" 2>&1; }
+  if fig add f mobile f.png --node 1:2 --text f.txt --bands 1 --images 0 > /dev/null; then echo "RULES FAIL: a frame of the wrong width was accepted"; exit 1; fi
+  fig add f desktop f.png --node 1:2 --text f.txt --bands 1 --images 0 > /dev/null || { echo "RULES FAIL: a Figma frame was not registered"; exit 1; }
+  fig status > /dev/null || { echo "RULES FAIL: a page with a desktop frame was reported as missing one"; exit 1; }
+  [ "$(python3 scripts/next_pages.py desktop,mobile 2>/dev/null | cut -f1,2 | xargs)" = "desktop f" ] || { echo "RULES FAIL: a page view without a frame was queued"; exit 1; }
+  built () { cp recon/screens/desktop/f.png recon/screens/wb/f.png; jq "$1" recon/render/f.desktop.json > recon/render/f.wb.desktop.json; }
+  built '.duplicateImgSrcs=[]'; ./scripts/measure.sh f 1440 1 < /dev/null 2>&1 | grep -q '^PASS f ' || { echo "RULES FAIL: a build that matches its frame did not pass"; exit 1; }
+  built '.duplicateImgSrcs=[] | .textLines=[]'; { ./scripts/measure.sh f 1440 2 < /dev/null 2>&1 || true; } | grep -q '^FAIL f @1440: text' || { echo "RULES FAIL: text missing from a Figma build was not caught"; exit 1; }
+  echo '{"hero":{"regions":{"f":[100,500]}}}' > recon/catalog.json
+  cp recon/gate/hero/g.png recon/gate/hero/f.png; cp recon/gate/hero/g.wb.desktop.json recon/gate/hero/f.wb.desktop.json
+  { gate hero f --no-capture || true; } | grep -q 'build section 1: ' || { echo "RULES FAIL: the gate did not list the build sections"; exit 1; }
+  gate hero f --no-capture --wb-section 1 | grep -q '^PASS hero on f: picture only' || { echo "RULES FAIL: a component that matches its frame did not pass"; exit 1; }
+  rm recon/figma.json; mv pages.kept recon/pages.json
   gate accept quote test > /dev/null; gate status > /dev/null || { echo "RULES FAIL: an accepted component still blocks"; exit 1; }
 ); then fail=1; else echo "pass rules ok"; fi
 # A page is built from its own template only: a second template must not re-queue

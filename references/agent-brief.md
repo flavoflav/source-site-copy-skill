@@ -5,6 +5,10 @@ works by: Steps 5 to 7, for the files you own, at desktop. The lead has done
 everything before that and does everything after it. Where this file and
 `SKILL.md` differ, `SKILL.md` wins; tell the lead.
 
+If `recon/figma.json` exists, the reference is a Figma design: read
+`references/figma.md` from "Steps 2 to 6" on. There is no `recon/html/` or
+`recon/spec/` for the live side; use `recon/figma/`.
+
 Your contract is `recon/BRIEF.md`: the site, the port, your role, the files you
 own, the measured facts. Read it first, then your entries in
 `recon/components.md` (Spec lines included), the live markup

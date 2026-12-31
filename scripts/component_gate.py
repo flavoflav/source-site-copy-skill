@@ -21,12 +21,17 @@ to hold this component with the props of the live instance; the rest of it can
 still be missing. The live section comes from --section, or from the component's
 y-span for that page in recon/catalog.json. --no-capture scores the capture that
 is already in recon/gate/COMPONENT/.
+
+When the reference is a Figma frame (figma_ref.py) there is no live spec, so step 3 is
+skipped: the component needs a y-span in recon/catalog.json and --wb-section, and
+parity must reach 90 or the desktop target, whichever is lower.
 """
 import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import figma_ref
 import ledger
 import viewports
 from spec_conform import lcs_align
@@ -168,6 +173,23 @@ def band(png, rect, width, dest):
     return h
 
 
+def figma_section(component, slug):
+    """A frame has no DOM: its section is the component's y-span on that page."""
+    cat = json.loads(Path('recon/catalog.json').read_text()) if Path('recon/catalog.json').exists() else {}
+    span = ((cat.get(component) or {}).get('regions') or {}).get(slug)
+    if not span:
+        sys.exit(f'FAIL recon/catalog.json has no regions entry for {component} on {slug}: add its y-span in the frame')
+    return {'rect': {'y': span[0], 'h': span[1] - span[0]}}
+
+
+def conform(live_spec, wb_spec, n, m, out):
+    r = sh(sys.executable, HERE / 'spec_conform.py', live_spec, wb_spec, '--section', n, '--wb-section', m, '--tol', TOL, check=False)
+    (out / 'conform.txt').write_text(r.stdout + r.stderr)
+    if r.returncode not in (0, 1):
+        sys.exit(f"FAIL spec_conform.py: {(r.stdout + r.stderr).strip()[-600:]}")
+    return [line for line in r.stdout.splitlines() if re.match(r'\s*\[[A-Z]+\]', line)]
+
+
 def gate(a):
     c, slug = a.component, a.slug
     if not (Path('src/components') / c).is_dir():
@@ -176,7 +198,8 @@ def gate(a):
     out.mkdir(parents=True, exist_ok=True)
     live_spec, live_png = Path(f'recon/spec/{slug}.desktop.json'), Path(f'recon/screens/desktop/{slug}.png')
     wb_spec, wb_png = out / f'{slug}.wb.desktop.json', out / f'{slug}.png'
-    for f in (live_spec, live_png):
+    figma = figma_ref.frames() is not None
+    for f in (live_png,) if figma else (live_spec, live_png):
         if not f.exists():
             sys.exit(f'FAIL missing {f}: capture the live page first (Step 1)')
     if not a.no_capture:
@@ -184,15 +207,19 @@ def gate(a):
     for f in (wb_spec, wb_png):
         if not f.exists():
             sys.exit(f'FAIL missing {f}: run without --no-capture')
-    L, W = json.loads(live_spec.read_text()), json.loads(wb_spec.read_text())
-    n = live_section(L, c, slug, a.section)
+    W = json.loads(wb_spec.read_text())
+    if figma:
+        L, n, goal = {'sections': [figma_section(c, slug)]}, 0, min(GATE, viewports.target(viewports.load(), 'desktop', slug))
+        if a.wb_section is None:
+            for i, s in enumerate(W['sections']):
+                print(f"  build section {i}: y {s['rect']['y']}, {s['rect']['h']}px, {' | '.join(sorted(texts(s)))[:90]}")
+            sys.exit('FAIL a Figma frame has no sections to pair with: pass --wb-section with a number from this list')
+    else:
+        L, goal = json.loads(live_spec.read_text()), GATE
+        n = live_section(L, c, slug, a.section)
     m, how = pair(L, W, n, a.wb_section)
 
-    r = sh(sys.executable, HERE / 'spec_conform.py', live_spec, wb_spec, '--section', n, '--wb-section', m, '--tol', TOL, check=False)
-    (out / 'conform.txt').write_text(r.stdout + r.stderr)
-    if r.returncode not in (0, 1):
-        sys.exit(f"FAIL spec_conform.py: {(r.stdout + r.stderr).strip()[-600:]}")
-    findings = [line for line in r.stdout.splitlines() if re.match(r'\s*\[[A-Z]+\]', line)]
+    findings = [] if figma else conform(live_spec, wb_spec, n, m, out)
 
     width = int(viewports.load()['viewports']['desktop']['width'])
     ink = os.environ.get('INK') or (ledger.read().get('_ceiling') or {}).get('ink') or ''
@@ -212,23 +239,23 @@ def gate(a):
     failed = []
     if findings:
         failed.append(f"conform ({len(findings)} finding{'s' if len(findings) != 1 else ''})")
-    if score < GATE:
-        failed.append(f'parity {score} < {GATE}')
+    if score < goal:
+        failed.append(f'parity {score} < {goal}')
     if score - blank < MARGIN:
         failed.append(f'margin {round(score - blank, 2)} < {MARGIN}')
     verdict = 'FAIL' if failed else 'PASS'
     entry = {'verdict': verdict, 'slug': slug, 'section': n, 'wbSection': m, 'paired': how,
-             'conform': len(findings), 'parity': score, 'blank': blank, 'heightLive': lh, 'heightBuild': wh,
+             'conform': None if figma else len(findings), 'parity': score, 'blank': blank, 'heightLive': lh, 'heightBuild': wh,
              'covers': covers(c, slug), 'inputs': fingerprint(c), 'ts': time.strftime('%FT%TZ', time.gmtime())}
     with ledger.edit(FILE, LOCK) as d:
         d.setdefault(c, []).append(entry)
 
-    print(f'{verdict} {c} on {slug}: ' + (', '.join(failed) if failed else 'conform clean') +
+    print(f'{verdict} {c} on {slug}: ' + (', '.join(failed) if failed else 'picture only, no conformance' if figma else 'conform clean') +
           f'; parity {score} (blank {blank}, margin {round(score - blank, 2)}); live section {n} = build section {m} ({how}); height live {lh} build {wh}')
     for line in findings[:8]:
         print('  ' + line.strip())
     if failed:
-        print(f'  fix list: {out}/conform.txt   side by side: {out}/sbs.png')
+        print(('' if figma else f'  fix list: {out}/conform.txt') + f'  side by side: {out}/sbs.png')
     return 0 if verdict == 'PASS' else 1
 
 
@@ -240,7 +267,7 @@ def state(d, c):
     if last.get('accepted'):
         return 'ACCEPTED', last['accepted']
     if last.get('verdict') != 'PASS':
-        return 'FAIL', f"on {last.get('slug')}: {last.get('conform')} findings, parity {last.get('parity')}"
+        return 'FAIL', f"on {last.get('slug')}: {last.get('conform') or 0} findings, parity {last.get('parity')}"
     note = f"on {last['slug']}, parity {last['parity']}"
     if last.get('inputs') != fingerprint(c):
         note += '; changed since its gate (the page passes cover the change)'
