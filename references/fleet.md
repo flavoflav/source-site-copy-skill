@@ -14,14 +14,27 @@ is faster than the coordination.
    ceiling (Step 7 pre-flight) is recorded.
 2. **Start Workbench once** on a free port. Agents never start their own and never touch another project's server.
 3. **Write `recon/BRIEF.md`** from the template below. It is the contract; the prompts only point at it.
+   Then make its ownership table binding, one line per role, and check that both guards are in place:
+
+   ```bash
+   python3 scripts/guard.py owners header 'src/components/navigation/**'
+   python3 scripts/guard.py owners hero 'src/components/hero*/**' pages/home.json scripts/build_home.py
+   python3 scripts/guard.py status
+   ```
+
+   From the first of these a fleet is on: every commit names its role (`SITECOPY_ROLE=<role> git commit ... -- <paths>`),
+   the commit hook refuses a path outside that role, and the lead owns whatever no role claims. A role always owns
+   its own `recon/handback/<role>.json`.
 4. **Spawn every agent in ONE message** (`Agent`, `run_in_background: true`), each prompt = the preamble below + its
    role section, with `<project>`, `<port>` and `<scratch>` filled in.
-5. **On each hand-back:** apply lead-owned findings (see the protocol), commit, then `SendMessage` every
+5. **On each hand-back:** `python3 scripts/handback.py merge` lists every finding by file, most reported first.
+   Apply the lead-owned ones (see the protocol), commit as `SITECOPY_ROLE=lead`, then `SendMessage` every
    still-running agent.
 6. **Second pass, the lead's:** when `scripts/diff_pass.sh desktop` prints 0 left, run `scripts/diff_pass.sh tablet,mobile`.
    Group the failures by component and send each group to that component's owner; page agents do not start it.
-7. **Last:** `scripts/diff_pass.sh all --all`, once, then `SITE_COPY_REPORT.md`. The
-   final re-diff is the lead's; an agent's own numbers are not the report.
+7. **Last:** `scripts/diff_pass.sh all --all`, once, and `python3 scripts/component_gate.py status`, then
+   `SITE_COPY_REPORT.md`. The final re-diff is the lead's; an agent's own numbers are not the report. When the last
+   agent has handed back: `python3 scripts/guard.py owners --clear`.
 
 ## Deriving the roles from the catalog
 
@@ -83,19 +96,22 @@ Dependencies: <which component needs which, and who commits it first>.
   `recon/html/<slug>.html`, and the spec tree for your sections.
 - Content via props, repeatables via slot + child, design via tokens. Shared helpers live in `src/lib/` (ask the lead).
 - Pages come from `scripts/build_<slug>.py`; regenerate, never hand-edit `pages/*.json`.
-- Component gate: on ONE page (the one showing most variants), at desktop: `spec_conform.py` on your section → 0
-  findings, then band parity ≥ 90 with controls. Do not loop over every page that uses the component.
+- Component gate: `python3 scripts/component_gate.py <component> <slug>` on ONE page (the one showing most of its
+  variants) until it prints PASS. It captures, pairs, conforms and scores in a folder of its own. Do not loop over
+  every page that uses the component, and do not crop or score by hand.
 - Lint and format your own files only. `canvas validate` checks the whole tree: the lead runs it once per batch.
 - Never `sleep` to wait for another agent; do the next thing you own or report.
-- Capture through `diff_pass.sh` or `capture_all.sh`. They load desktop first where a page uses srcset; a mobile-only
+- Capture the build only through `component_gate.py`, `diff_pass.sh` or `capture_all.sh`. They load desktop first where a page uses srcset; a mobile-only
   session paints smaller images than the reference and costs points that are not real.
 - Page gate: `scripts/diff_pass.sh desktop --only <your slugs>` until each prints PASS or STOP; then open the
   full-resolution side-by-side once and write `recon/diffs/<slug>.md`.
-- Someone else's bug → your diffs file with a probe; do not edit it.
-- Commit by pathspec only; never `git add -A`; never `checkout`/`reset` a file you do not own. `npm run code:fix`
+- Someone else's bug → a finding with a probe in your hand-back, `recon/handback/<role>.json`; do not edit their file.
+- Commit as `SITECOPY_ROLE=<role> git commit -m "..." -- <paths you own>`; the commit hook refuses anything else.
+  Never `git add -A`; never `checkout`/`reset` a file you do not own. `npm run code:fix`
   reformats everyone's files — run prettier/eslint on your own paths.
-- Final report: what you built, gate numbers, page ledger (score / blank / self / height Δ at desktop; the lead runs the other sizes),
-  residuals with before → after probes, lessons.
+- Hand back `recon/handback/<role>.json` and check it with `python3 scripts/handback.py check <role>`: commits,
+  components, pages, findings with before → after probes, residuals, lessons. Gate numbers are not repeated there:
+  they are in `recon/components.json` and `recon/parity.json`, and the lead runs the other sizes.
 ```
 
 ## Agent prompt preamble (all roles)
@@ -105,19 +121,23 @@ Dependencies: <which component needs which, and who commits it first>.
 > another, and never touch other projects' servers or directories.
 > First read in full: `recon/BRIEF.md` (your contract), your entries in `recon/components.md`, the live markup
 > `recon/html/<slug>.html`, the spec tree for your sections (every viewport), `recon/media.json` and the
-> screenshots. Read the Canvas component/page skills and the lessons skill before writing code; the generic
-> pipeline is the `site-copy` skill, Steps 5–7 and `references/lessons.md`.
+> screenshots. Then read the site-copy skill's `references/agent-brief.md` in full: it is how you build, gate,
+> commit and hand back, and what you never do. Do not read the skill's `SKILL.md`; the steps that are not in the
+> brief are the lead's. Read the Canvas component/page skills before writing code.
 > Build against the measured spec, not by copying a reference build and not from the screenshot.
-> agent-browser session names prefixed `<prefix>-<role>`; scratch files in `<scratch>/<role>/`. Commit by pathspec only.
+> agent-browser session names prefixed `<prefix>-<role>`; scratch files in `<scratch>/<role>/`.
+> Your role is `<role>`: commit as `SITECOPY_ROLE=<role> git commit -m "..." -- <paths you own>`.
 > Type roles: write `text-[length:var(--text-x)] leading-[var(--text-x--line-height)]` plus weight/tracking —
 > `cn()` (tailwind-merge) silently drops a custom `text-<word>` size next to a `text-<colour>`.
-> Capture the build only through `scripts/diff_pass.sh` or `scripts/capture_all.sh`.
+> Gate a component with `scripts/component_gate.py`; capture the build only through it, `scripts/diff_pass.sh` or
+> `scripts/capture_all.sh`.
 > Setting state synchronously in `useEffect` fails lint: compute the first paint in the `useState` initializer.
 > Time-derived text (countdowns, "ago") must carry `suppressHydrationWarning` and resync after mount, because the
 > components may later render under SSR. Read the current path with `useSyncExternalStore(..., () => '')`, never
 > `useState(currentPath)` or `typeof window` branches.
 > The Bash tool may be zsh (no word-splitting of `$var`); pipe agent-browser evals via `--stdin`.
-> Final report: what you built, gate numbers, page ledger with controls, residuals with before → after probes, lessons.
+> When done or blocked: write `recon/handback/<role>.json`, run `python3 scripts/handback.py check <role>`, commit it,
+> and say in two or three lines whether you are done and what the lead must decide.
 
 Then append the role section: the components it owns, in build order (shared primitive first), the gates it must pass,
 and any interaction states to capture. For the header role, list every nav state and require a live reference
@@ -127,9 +147,9 @@ screenshot for each (recapture overlay-free; consent banners and splash screens 
 
 This is what keeps a fleet from compounding errors.
 
-1. **Agents report global bugs; they never fix them.** A page agent that finds a component or global-CSS bug writes
-   it to `recon/diffs/<slug>.md` **with a probe**: inject the candidate CSS at capture time, re-score, report
-   before → after. The probe is what makes the report actionable; two agents independently probing the same wrong
+1. **Agents report global bugs; they never fix them.** An agent that finds a component or global-CSS bug
+   records it in `recon/handback/<role>.json` **with a probe**: inject the candidate CSS at capture time, re-score, report
+   before → after. `scripts/handback.py check` refuses a finding without one, and `merge` groups them by file. The probe is what makes the report actionable; two agents independently probing the same wrong
    rule and handing back numbers is how a 17-point global fix lands once instead of per page.
 2. **The lead applies the fix with the probe numbers, commits it, then messages every running agent**: "global fix
    landed in `<commit>`; every score you took before it is void; re-measure." A score taken against a stale global

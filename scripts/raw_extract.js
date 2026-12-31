@@ -16,6 +16,20 @@
       if (m && !m[1].startsWith('data:')) bgImgs.push({ src: new URL(m[1], location.href).href, role: 'bg' });
     }
   });
+  // <picture> sources, from the whole document. recon/html holds <main> only, and
+  // a CMS often puts the hero band outside it: classify.py reads these first.
+  const pictures = Array.from(document.querySelectorAll('picture')).map((pic) => {
+    const c = {};
+    pic.querySelectorAll('source[srcset]').forEach((s) => {
+      const mq = s.getAttribute('media') || '';
+      const url = s.getAttribute('srcset').trim().split(',')[0].trim().split(/\s+/)[0];
+      const key = mq.includes('min-width') ? 'desktop' : mq.includes('max-width') ? 'mobile' : 'any';
+      if (url && !(key in c)) c[key] = url;
+    });
+    const img = pic.querySelector('img');
+    c.imgSrc = img ? img.getAttribute('src') : null;
+    return c;
+  });
   const heroVideo = document.querySelector('section video, [class*="hero" i] video');
   const rootStyle = getComputedStyle(document.documentElement);
   const customProps = {};
@@ -38,7 +52,7 @@
     return { tag: el.tagName, y0: Math.round(r.top + scrollY), y1: Math.round(r.bottom + scrollY), bg: c.backgroundColor };
   });
   return JSON.stringify({
-    imgs, bgImgs,
+    imgs, bgImgs, pictures,
     heroPoster: heroVideo?.poster || null,
     styles: {
       bodyFont: body.fontFamily, bodyColor: body.color, bodyBg: body.backgroundColor, bodySize: body.fontSize,

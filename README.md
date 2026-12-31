@@ -31,6 +31,16 @@ Editors can log in, edit a menu item, swap an image, change body copy, and see i
 
 ---
 
+## Building from Figma
+
+Give the skill a Figma link instead of a website address:
+
+> Use the site-copy skill and the connected Figma MCP server to turn this Figma design into an Acquia Source site: [your Figma link]. Build it locally first.
+
+The frames take the place of the live screenshots, so the build is scored against the design, and missing text or images still fail. Two things differ from a live site: targets start lower (90 at desktop), because Figma draws text differently from a browser, and screen sizes without a frame are checked by eye. Details are in `references/figma.md`.
+
+---
+
 ## Installation
 
 `site-copy` is meant to be run from inside a **Nebula-created local project directory**. The Nebula project scaffolding ships with every dependent Acquia Source authoring skill (`canvas-design-decomposition`, the full `canvas-component-*` suite, `acquia-source-canvas-pages`, the `nebula-*` skills, etc.) already installed — so the only thing you need to add is the three `.skill` bundles from this repo:
@@ -106,7 +116,7 @@ The skill checks for each of these and stops if any are missing.
 2. **A clean git working tree.** The skill commits after every batch and refuses to start on dirty state. This is its only recovery path from a destructive sync command.
 3. **Source MCP connected** with these seven tools available: `create_media`, `create_canvas_page`, `batch_add_components_to_page`, `publish_canvas_page`, `create_menu`, `create_menu_item`, `publish_auto_saves`. Required for any Acquia Source target: media, menus and publishing depend on it.
 4. **Run from inside a Nebula-created local project directory** — the dependent Acquia Source authoring skills ship with that scaffolding. If you're not in a Nebula project, see [Installation](#installation) for the manual fallback.
-5. **The live site URL.** Publicly accessible, or accessible from wherever `agent-browser` is running.
+5. **The live site URL**, publicly accessible or accessible from wherever `agent-browser` is running. **Or a Figma design link**, with the Figma MCP server connected and a Full or Dev seat on a paid Figma plan. See [Building from Figma](#building-from-figma).
 
 ### Highly recommended local tools
 
@@ -249,6 +259,8 @@ The navigation component uses a three-source pattern with strict priority:
 
 After each batch, `npm run code:fix && npx canvas validate`. Errors get fixed immediately. The skill doesn't advance to Step 6 until everything passes clean.
 
+Each component is gated once, on the page that shows most of its variants, before it is used anywhere else: `scripts/component_gate.py <component> <slug>` captures that page, checks the component's measured numbers against the live section, scores the two bands with the same scorer as Step 7, and records the result in `recon/components.json`. `scripts/component_gate.py status` shows what is still ungated.
+
 ### Step 6 — Assemble pages
 
 Each page gets a JSON file: content components in live-site order. Navigation and footer are in the page template, not in the page. Images keep their local path; their MIDs are added from `recon/media-target-ids.json` when the pages are staged for the push.
@@ -283,6 +295,12 @@ After commit, validate everything (`npx canvas validate` must show `succeeded` f
 Final output: `SITE_COPY_REPORT.md` — per-page parity table, component breakdown, token counts, media counts, navigation summary, push log with timestamps. If any page misses its target at any screen size without a recorded reason, the skill is not done and loops back to Step 7.
 
 ---
+
+## Guards and fleets
+
+**Guards.** With your yes at the push-contract question, the skill installs two guards in the project (`scripts/guard.py`): a git pre-commit hook and a Claude Code command hook. They refuse `canvas pull`, a push that would send pages from the project folder, and, while several agents work one tree, any commit outside the committing agent's own files. `python3 scripts/guard.py status` shows them; `python3 scripts/guard.py uninstall` removes both and puts a previous pre-commit hook back.
+
+**Fleets.** On larger sites the skill runs several agents in one tree. Each works from `references/agent-brief.md` rather than the whole skill, commits under its role, and hands back `recon/handback/<role>.json`, which the lead merges with `scripts/handback.py merge`. `.claude/workflows/site-copy-fleet.js` in this repo is an optional Claude Code workflow for that part (Steps 5 to 7, desktop pass). It is not in the `.skill` package: copy it into `.claude/workflows/` in the project where you run Claude Code.
 
 ## What to expect during a run
 

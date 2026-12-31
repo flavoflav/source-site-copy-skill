@@ -29,6 +29,7 @@ def loose(sig):
 def collect():
     groups = defaultdict(list)
     for p in sorted(SPEC.glob('*.desktop.json')):
+        if '.wb.' in p.name: continue          # a build capture is not a live page
         slug = p.stem.split('.')[0]
         spec = json.loads(p.read_text())
         for i, sec in enumerate(spec['sections']):
@@ -48,7 +49,7 @@ def _walk(n, d=0):
 
 def main():
     groups = collect()
-    n_pages = len(list(SPEC.glob('*.desktop.json')))
+    n_pages = len([p for p in SPEC.glob('*.desktop.json') if '.wb.' not in p.name])
     out = []
     for key, inst in groups.items():
         pages = sorted({i['page'] for i in inst})

@@ -1,12 +1,14 @@
 ---
 name: site-copy
 description: >-
-  Copy a live website into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Full migration — visual clone to a match target set per screen size, plus dynamic content (blog posts, articles, case studies, products) lifted into editor-managed content types. Use whenever the user wants to copy, clone, recreate, or migrate any website into Source, Workbench, Canvas, Nebula, or Conductor — even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "clone [URL] for Canvas", "import all blog posts from [URL]", "migrate [URL]'s content into Drupal content types", "make a content type for X from [URL]", or any request to recreate a live site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
+  Copy a live website, or build a Figma design, into Acquia Source as Canvas components, styles, navigation, pages, AND Drupal content types with React components that render nodes via SWR; built and verified in the local Nebula project's Workbench, then pushed to Source. Matches a target set per screen size, and lifts dynamic content (blog posts, case studies, products) into editor-managed content types. Use whenever the user wants to copy, clone, recreate, or migrate any website or Figma file into Source, Workbench, Canvas, Nebula, or Conductor, even without saying "skill" or "Source" explicitly. Triggers on "copy this site", "rebuild [URL] in Workbench", "recreate [URL] in Source", "turn this Figma design into a Source site", "import all blog posts from [URL]", "make a content type for X from [URL]", a figma.com/design link to build as a site, or any request to recreate a site's design OR bring its repeatable content (blog, news, products, team) into Drupal as editor-managed content types.
 ---
 
 # Site Copy into Acquia Source
 
 Copy **$ARGUMENTS** into Acquia Source: build it as Canvas components and pages inside the local Nebula project, verify parity in Workbench, push to Source.
+
+**If the source is a Figma link, read [references/figma.md](references/figma.md) before Step 0.5.** The frames replace the live captures: it says which steps change, and the rest of this file applies as written. Where this file says "live", read "the frame".
 
 ## The score, defined once
 
@@ -38,7 +40,7 @@ Each stage produces named files the next stage reads, and each has a gate that m
 | 4 media | `fetch_list.py` → `exiftool` → `vips` → `create_media` (Source) | `public/media/`, `media.json`, `media-target-ids.json` | uploaded = validated; hero aspects asserted |
 | 4b/4c Source data | menus (entity links), content types | `source-pages.json`, `menus.json`, nodes | menus published and serving |
 | 4d translate *(multilingual)* | translate incoming content, load node, media and menu translations | `recon/i18n/<code>/tm.json` | dry run shows nothing missing; `i18n_check.py` passes |
-| 5 components | one component per band type, navigation first | `src/components/*` | `spec_conform` clean, parity ≥ 90, ≤ 2 nav components |
+| 5 components | one component per band type, navigation first | `src/components/*` | `component_gate.py` prints `PASS` (conformance clean, parity ≥ 90), ≤ 2 nav components |
 | 6 pages | `pagelib.py` + `bands.py` build scripts; `build_chrome.py` | `page-templates/*.json`, `pages/*.json`, `navmap.json` | `canvas validate`, `path_contract.py` |
 | 7 diff loop | `diff_pass.sh desktop` until done, then `diff_pass.sh tablet,mobile`; look, diagnose, fix, run it again | `parity.json`, `recon/diffs/*` | `PASS` or `STOP` for every page view |
 | 8 push & report | components and pages via CLI, header/footer and publishing via MCP | Source pages live, `SITE_COPY_REPORT.md` | report generated from the ledger |
@@ -83,6 +85,7 @@ Everything else loads at the step that first needs it. A resumed run does not re
 
 | Load at | Skill | Why |
 |---|---|---|
+| Step 0.5 *(Figma)* | `references/figma.md` | building from Figma frames instead of a live site |
 | Step 1.5 | `references/step-1-structural-spec.md` | the spec extractor, histogram, fingerprint and conformance scripts |
 | Step 2 | `canvas-design-decomposition` | catalog from the structural spec + screenshots |
 | Step 3 | `canvas-styling-conventions` | token vocabulary |
@@ -115,7 +118,7 @@ If a skill in this table is missing when its step arrives and its content is not
    Record the answer: `python3 scripts/languages.py init --primary en --add fr:live --add de` (`init --primary en` for one language). If the answer is yes, read [references/translation.md](references/translation.md) now: it changes how components are built in Step 5, not just what happens at the end. If Source is the target, also run `python3 scripts/i18n_check.py --site <source-public-url> --preflight`: some Source sites ignore the language parameter, and there the translated lists and menus cannot work. If it fails, tell the user before building. Run the inventory below with `--locale <primary>` when the primary's pages sit under a prefix.
 4. **Page inventory, before the other questions.** `python3 scripts/sitemap.py <url>` reads the sitemaps named in `robots.txt` (then the usual sitemap paths) and writes `recon/urls-all.json` grouped by parent path, with the source sitemap of each group printed, plus a capped `recon/pages.json`. It requests each picked page once and leaves out dead ones (`--no-check` skips this); `NO DETAIL PAGES?` means every sampled URL in a group is dead, so model that content as data and raise it in the content-type question. It covers one language per run, taken from the URL (`/en/` keeps English only); `--locale xx` or `--locale all` overrides. **A `pages.json` or `urls-all.json` it did not write, or that was edited since, is kept**: the new result goes to `*.sitemap.json` beside it, and `--force` replaces it after a backup. Repeated prefixes (`/blog/…` ×17) are the content-type candidates. If there is no sitemap it falls back to `recon/nav.json`, so run it again after Step 1a.
 5. **One round of questions, one `AskUserQuestion` call** (plain text if the tool is unavailable), then wait:
-   - **Push contract.** "We are inside a Nebula project. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components with `canvas push`, and the pages with a second push from a prepared folder; new pages stay unpublished until I publish them. Media, menus and publishing go through Source MCP, and I never run `canvas pull` here. A push also **deletes components on the site that this project does not have**: is this site only for this build? If content types are in scope, may I try one push that adds the content templates? Otherwise you create them in the admin UI. The header and footer go into the site's default page template through MCP; if the site turns out to have several headers, may I also try one page template push, after showing you its plan? Confirm?" Record the answers in `recon/project.json`.
+   - **Push contract.** "We are inside a Nebula project. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components with `canvas push`, and the pages with a second push from a prepared folder; new pages stay unpublished until I publish them. Media, menus and publishing go through Source MCP, and I never run `canvas pull` here. A push also **deletes components on the site that this project does not have**: is this site only for this build? If content types are in scope, may I try one push that adds the content templates? Otherwise you create them in the admin UI. The header and footer go into the site's default page template through MCP; if the site turns out to have several headers, may I also try one page template push, after showing you its plan? I will also add two guards to this project, a git pre-commit hook and a Claude Code command hook, that refuse the commands I just said I never run; `python3 scripts/guard.py uninstall` removes them. Confirm?" Record the answers in `recon/project.json`, then run `python3 scripts/guard.py install` unless the user declined the guards. It says so if either hook could not be added; the rules below hold either way.
    - **Content types.** List the repeated prefixes from `urls-all.json` with counts and ask which become Drupal content types; one-off pages stay static. Record in `recon/content-types.json`. The editor workflow is the user's call.
    - **Viewports and match targets.** "Which three screen sizes should I match, and how closely? I finish desktop on every page first, then do tablet and mobile." Options: **desktop 1440 at 99, tablet 768 and mobile 375 at 80 (recommended)** · homepage 99 at desktop, other pages 95, tablet and mobile 80 · 97 at all three (slowest). Say in the question that other sizes or numbers can be typed in, that 100 is treated as "as close as the capture can show", and that missing text, images or sections fail at any target. Then record the answer:
      ```bash
@@ -138,6 +141,7 @@ One run crawled a WordPress site at 5 requests at a time; its firewall dropped t
 - **A refusal stops the run.** A 429, a 503, a 403 that also hits the home page, or no answer to a page load after one retry writes `recon/.live-blocked` and exits **75**. The live scripts then refuse to start for 30 minutes (`LIVE_COOLDOWN`). Tell the user, ask them to get the IP allowlisted, and continue with `scripts/capture_all.sh --resume`. Do not retry in a loop or switch network to get around it.
 - **A single page that is gone or closed does not stop the run.** `capture.sh` exits **44** for a 404/410 and **43** for a 401, or a 403 while the home page still loads.
 - **Downloads** (fonts, media) use `python3 scripts/fetch_list.py <list> -d <dir>`: aria2c list format, one file at a time, files already there are skipped, same stop rule.
+- **Content-type pages and a live site's own translations** (Steps 4c and 4d) are dumped with `scripts/dump_bundle.sh <bundle> <urls-file>`: same spacing, same stop rule, same cooldown, and running it again resumes. It is the longest crawl in the skill, so never write a separate crawler for it.
 - **`SITECOPY_FAST=1`** removes the delays. Only when the user confirms they own the site or the IP is allowlisted.
 - Build-side captures (`--wb`, `--harness`) are local and are not slowed down.
 
@@ -332,7 +336,7 @@ Verify before Step 5: every menu item that targets a page in this build is an `e
 
 Repeatable list content (blog posts, case studies, products, team bios) becomes Drupal content types so editors manage instances and one content template renders every node. One-off pages stay in `pages/*.json`. The user decided which in Step 0.5; `recon/content-types.json` is the source of truth.
 
-Per bundle: (1) field list from 2–3 example pages; (2) `create_content_type` + one `batch_add_fields_to_content_type` (workflow ID is install-specific — read `/admin/config/workflow/workflows`); (3) two-stage scrape: browser dumps resolved HTML, `scripts/extract_<bundle>.py` (bs4, offline, re-runnable) extracts `{title, subtitle, hero, author, publishedDate, bodyHtml, inlineImages}`; (4) heroes to jpg → `create_media` → PUT, MID map saved per batch; (5) `batch_create_nodes` in chunks of ~8 with `path.alias`; (6) the node page as parts (`post_header`, `rich_text`, `post_list`) whose fields are **bound to props, never fetched by `slug`**: text fetched in the browser is missing from the served HTML; only `post_list` fetches, through `src/lib/content.js` (`include=<field>.media_image`, only the fields a card shows, `links.next` past 50 rows, `langCode`); (7) the content template that binds them, expressions copied from `npx canvas agents-context content-templates` (try the CLI push once, else the admin UI); (8) `python3 scripts/content_api_check.py --site <source-public-url> --bundle <bundle> --expected <n>` exits 0: it reads the site as a visitor.
+Per bundle: (1) field list from 2–3 example pages; (2) `create_content_type` + one `batch_add_fields_to_content_type` (workflow ID is install-specific — read `/admin/config/workflow/workflows`); (3) two-stage scrape: `scripts/dump_bundle.sh <bundle> <urls-file>` dumps the resolved HTML (paced by `live.sh`, resumable), then `scripts/extract_<bundle>.py` (bs4, offline, re-runnable; start from `scripts/extract_blog.py`) extracts `{title, subtitle, hero, author, publishedDate, bodyHtml, inlineImages}`; (4) heroes to jpg → `create_media` → PUT, MID map saved per batch; (5) `batch_create_nodes` in chunks of ~8 with `path.alias`; (6) the node page as parts (`post_header`, `rich_text`, `post_list`) whose fields are **bound to props, never fetched by `slug`**: text fetched in the browser is missing from the served HTML; only `post_list` fetches, through `src/lib/content.js` (`include=<field>.media_image`, only the fields a card shows, `links.next` past 50 rows, `langCode`); (7) the content template that binds them, expressions copied from `npx canvas agents-context content-templates` (try the CLI push once, else the admin UI); (8) `python3 scripts/content_api_check.py --site <source-public-url> --bundle <bundle> --expected <n>` exits 0: it reads the site as a visitor.
 
 Workflow and decisions: [references/step-4c-content-types.md](references/step-4c-content-types.md). Code and failure log: [references/content-type-migration.md](references/content-type-migration.md). Read the workflow file before starting.
 
@@ -347,7 +351,7 @@ Skip when `recon/languages.json` says `multilingual: false`; if the file is miss
 Translation is part of the content migration, not an afterthought: every batch of content that comes in is translated before the migration counts as done.
 
 1. `recon/i18n/<code>/STYLE.md`: tone, typography, names that stay, glossary.
-2. For a `live` language, harvest the site's own translated pages first (paired by `hreflang`, paced like any live request).
+2. For a `live` language, harvest the site's own translated pages first, with `scripts/dump_bundle.sh i18n/<code>/<bundle> <urls-file>` (paired by `hreflang`, paced like any live request).
 3. Translate everything else that was harvested (node records, page copy for Step 6, menu labels, media names and alt text) into `recon/i18n/<code>/tm.json` (`original → translation`). Chunks can go to parallel agents; live requests stay single-file.
 4. Once the originals are on Source, published and in their final text format, load the **node, media and menu** translations with `scripts/translate_forms.js`: dry run, publish one and read it, then the rest, one write at a time.
 5. `python3 scripts/i18n_check.py --site <source-public-url> --bundles <bundles> --kinds node,media,menu` must exit 0.
@@ -393,32 +397,21 @@ done
 
 Renames that leak across components are fixed structurally with `ast-grep --update-all` plus a `yq -i` edit per `component.yml`. `npm run code:fix` **before** `npx canvas validate` (keep the project's ESLint authoritative; do not swap in biome). `watchexec -e jsx,yml -- sh -c 'npm run code:fix && npx canvas validate'` keeps validation running during long fix passes. Only `text/html` is a valid `contentMediaType`; for JSON-shaped strings omit it entirely (the failure surfaces at push, not validate).
 
-### Numeric conformance gate (per component, before pixels)
+### Component gate (per component, before it is used anywhere else)
 
-Render the component in Workbench's component preview with the **same props as a live instance** (real copy, real images — per `canvas-workbench`, the component's mock carries them), capture it with `scripts/capture.sh wb-c <component> <preview-url> desktop --wb` (or `--harness`), then:
+**One component, one page, desktop.** Gate each component on the one page that shows most of its variants, not on every page that uses it. On a six-agent run each agent re-captured seven to nine whole pages at two widths after every edit; those loops took three to five minutes each and were the slowest thing in the build. A component bug found in Step 7 has already replicated into every consuming page.
 
-```bash
-python3 scripts/spec_conform.py recon/spec/home.desktop.json recon/spec/<component>.wb.desktop.json --section <i> --tol 2
-```
-
-Exit 0 → pixel gate. Non-zero → the output **is** the fix list, shallowest first (`MISSING`/`EXTRA`, then `SIZE`, then `BOX`/`TYPE`/`LAYOUT`/`COLOR`); fix the top finding, re-run. Write the tablet and mobile rules from their Spec lines now, but gate on desktop only; the second pass of Step 7 checks the other sizes. An intended deviation from live goes in the catalog entry's Notes so Step 7 does not rediscover it.
-
-### Component parity gate (≥ 90, one pass, same scorer)
-
-**One component, one page, desktop.** Gate each component on the one page that shows most of its variants, not on every page that uses it. On a six-agent run each agent re-captured seven to nine whole pages at two widths after every edit; those loops took three to five minutes each and were the slowest thing in the build.
-
-A component bug found in Step 7 has already replicated into every consuming page. Cut the live band with the y-span from `recon/catalog.json`, crop both to the shorter, score with **the** scorer, and run the blank control once so the number means something:
+Put the component on that page with the **same props as the live instance** (real copy, real images): write `scripts/build_<slug>.py` for the gate page now, with the bands built so far, and let Step 6 finish it. Do the Step 6.5 harness pre-flight before the first gate, because the gate reads `previewUrl` from `recon/project.json` and an unlinked `public/` scores as missing images. Then:
 
 ```bash
-W=$(python3 scripts/viewports.py get desktop width)
-vips crop recon/screens/desktop/home.png /tmp/ref.png 0 <y0> "$W" <h>
-H=$(( $(vipsheader -f height recon/screens/wb/<component>.png) < <h> ? $(vipsheader -f height recon/screens/wb/<component>.png) : <h> ))
-vips crop /tmp/ref.png /tmp/ref-n.png 0 0 "$W" "$H"; vips crop recon/screens/wb/<component>.png /tmp/wb-n.png 0 0 "$W" "$H"
-vips black /tmp/c.v "$W" "$H" --bands 3 && vips linear /tmp/c.v /tmp/blank.png "0 0 0" "255 255 255"
-scripts/parity.sh /tmp/ref-n.png /tmp/wb-n.png; scripts/parity.sh /tmp/ref-n.png /tmp/blank.png   # score, floor
+python3 scripts/component_gate.py <component> <slug>     # --section N while recon/catalog.json has no y-span for it on that page
 ```
 
-Gate at ≥ 90 with a ≥ 10 margin over the floor. Below that is a structural miss (layout, variant, token): fix it now, before Step 6.
+It captures the page into `recon/gate/<component>/` (a folder of its own, so it never collides with a page capture or another agent's gate), pairs the live section with the build section, runs `spec_conform.py` on that pair at 2px, cuts both bands by their measured rects, scores them with **the** scorer and the blank control, and appends the result to `recon/components.json`. `PASS` = conformance clean, parity ≥ 90, and ≥ 10 over the blank floor. Never crop and score a component by hand: fixed `/tmp` names collide between agents, and a reused screenshot name once scored a false 100.
+
+On `FAIL` the printed findings **are** the fix list, shallowest first (`MISSING`/`EXTRA`, then `SIZE`, then `BOX`/`TYPE`/`LAYOUT`/`COLOR`); fix the top one and run it again. A parity miss with clean conformance is something the spec cannot see (a background, a pseudo-element, an image crop): open `recon/gate/<component>/sbs.png`. Read the line it prints: if it paired the wrong build section, pass `--wb-section M`. Write the tablet and mobile rules from their Spec lines now, but gate on desktop only; the second pass of Step 7 checks the other sizes.
+
+A difference you keep on purpose, or a part with no band of its own (`site_main`, `placeholder`): `python3 scripts/component_gate.py accept <component> "why"`, with the same reason in the catalog entry's Notes so Step 7 does not rediscover it. Child components placed in a gated component's slots are covered by its gate. `python3 scripts/component_gate.py status` lists what is left and exits 0 when nothing is.
 
 ### Navigation component (required, and exactly one)
 
@@ -489,7 +482,7 @@ Literal after-the-fact fixes across generated specs use `sd` across `pages/*.jso
 
 ---
 
-## Step 6.5 — Host-harness pre-flight (once, before the first diff)
+## Step 6.5 — Host-harness pre-flight (once, before the first component gate)
 
 The preview harness is not the site; both of these look like *your* build being wrong.
 
@@ -564,11 +557,13 @@ When more than one agent works the tree, ownership is explicit or work is lost. 
 | page agent `<slug>` | `pages/<slug>.json`, `recon/diffs/<slug>*`, `scripts/build_<slug>.py` |
 | lead | `src/global.css`, `canvas.config.json`, `recon/bands.json`, `recon/catalog.json`, `recon/BRIEF.md`, `SITE_COPY_REPORT.md` |
 
-Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it writes the finding to `recon/diffs/<slug>.md` **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after) and reports up. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once. **When the lead lands a global fix, it commits and then messages every running agent that scores taken before it are void and must be re-measured.** Give every agent its own scratch folder and session prefix, and spawn all agents in one message after Steps 0.5–4 are done single-agent.
+Then make the table binding: `python3 scripts/guard.py owners <role> <glob>...` once per role writes `recon/owners.json`. From then on the commit hook refuses any path outside the committing role, every commit is `SITECOPY_ROLE=<role> git commit -m "..." -- <paths>`, and the command hook refuses `git add -A`, `git stash` and `git reset --hard`. `python3 scripts/guard.py owners --clear` when the fleet is done. Agents work from [references/agent-brief.md](references/agent-brief.md), not from this file: it is the part of the skill that is theirs.
+
+Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it records the finding in its hand-back, `recon/handback/<role>.json`, **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after), and the lead reads them all with `python3 scripts/handback.py merge`. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once. **When the lead lands a global fix, it commits and then messages every running agent that scores taken before it are void and must be re-measured.** Give every agent its own scratch folder and session prefix, and spawn all agents in one message after Steps 0.5–4 are done single-agent.
 
 ### Anti-patterns that sink the loop
 
-Scoring with anything but `parity.sh` · reporting a score without its controls · capturing at DPR 2 · diffing before the layout ledger · reading the diff image before `spec_conform.py` · discovering in Step 7 that a component was built from the screenshot (a Step 5 failure: fix against its spec, re-run its gates) · gating the re-diff on `src/components/` only · chasing a typography delta whose font is a recorded ceiling · skipping the determinism pass on either side · never opening the side-by-side · marking functional deltas "minor" · building a new component where a variant was missing · fixing the homepage and assuming the rest inherit · skipping mobile or nav-state diffs · claiming a pass the ledger does not support · chasing points past PARITY_TARGET.
+Scoring with anything but `parity.sh` · cropping and scoring a component by hand instead of `component_gate.py` · reporting a score without its controls · capturing at DPR 2 · diffing before the layout ledger · reading the diff image before `spec_conform.py` · discovering in Step 7 that a component was built from the screenshot (a Step 5 failure: fix against its spec, re-run its gates) · gating the re-diff on `src/components/` only · chasing a typography delta whose font is a recorded ceiling · skipping the determinism pass on either side · never opening the side-by-side · marking functional deltas "minor" · building a new component where a variant was missing · fixing the homepage and assuming the rest inherit · skipping mobile or nav-state diffs · claiming a pass the ledger does not support · chasing points past PARITY_TARGET.
 
 ---
 
@@ -618,7 +613,7 @@ Write `SITE_COPY_REPORT.md`. The pages table is **generated from the ledger**, n
 jq -r '.ceilings as $c | to_entries[] | select(.value | type == "array" and length > 0) | select(.key != "knownCeilings") | .key as $k | .value | group_by(.width)[] | [$k, last.width, last.parity, last.target, last.blank, last.self, last.heightDeltaPct, length, (($c["\($k)@\(last.width)"] // $c[$k]).reason // "")] | @tsv' recon/parity.json
 ```
 
-Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · languages (per language: items translated, from the live site or machine-translated, left in the original, not reviewed by a native speaker) · pages and page templates on Source (published, uuids on record, videos set, pages that still need their template picked) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
+Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`; the gate table from `scripts/component_gate.py status`, accepted ones with their reason) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · languages (per language: items translated, from the live site or machine-translated, left in the original, not reviewed by a native speaker) · pages and page templates on Source (published, uuids on record, videos set, pages that still need their template picked) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
 
 ---
 
@@ -628,7 +623,8 @@ Sections: project shape and target · ceiling · pages (parity, blank floor, mar
 - Git clean, commits at every batch boundary, nothing uncommitted at any sync command.
 - `recon/languages.json` records the user's answer. Multilingual: every node, page, menu link and media item is translated and published, `scripts/i18n_check.py` exits 0, and each page was read in each language.
 - `scripts/selftest.sh` passed; ceiling recorded; every page in `recon/pages.json` ends `PASS` or `STOP` at every viewport; `diff_pass.sh all --all` ran last, once.
-- Every page has a Step 1.5 spec at every viewport; every catalog entry has Spec lines read from it; every component passed `spec_conform.py` at desktop and the ≥ 90 component gate before it replicated.
+- *Figma:* `scripts/figma_ref.py status` exits 0; page views with no frame were checked by eye and are listed in the report. The items below about live specs, the census and the ceiling do not apply.
+- Every page has a Step 1.5 spec at every viewport; every catalog entry has Spec lines read from it; every component the pages use is `PASS`, `COVERED` or `ACCEPTED` in `recon/components.json` (`scripts/component_gate.py status` exits 0).
 - Runs over 3 pages: `recon/census.json` and `recon/bands.json` exist and the component wave preceded page assembly; chrome families were clustered on measurements; the navigation gate (≤ 2 nav components) and `path_contract.py` pass; every page's `recon/diffs/<slug>.md` carries a written read-out of its full-resolution side-by-side; hand-written prose rules pass `prose_verify.py`.
 - Navigation implements every interaction the live site has; navigation and footer read `main-nav` / `footer-nav` by `menuMachineName`; chrome lives in `page-templates/`, one per chrome family with one default, and pages contain none of it; on Source it was seen on two pages logged out.
 - Every component validates clean; all content prop-driven; all design token-driven with every token traceable to `recon/tokens.json`; no content-carrying `examples`.
@@ -639,4 +635,4 @@ Sections: project shape and target · ceiling · pages (parity, blank floor, mar
 
 ## Trigger phrases
 
-"Copy [url] into Workbench" · "Recreate [url] in Source" · "Site copy of [url]" · "Rebuild [url] as Source components" · "Clone [url] into Workbench" · "Match [url]'s design in Source" · "Import all blog posts / case studies from [url] into Source" · "Migrate [url]'s content into Drupal content types" · any request to recreate a live URL's design as Source components or to bring its repeatable content into Drupal content types rendered via SWR.
+"Copy [url] into Workbench" · "Recreate [url] in Source" · "Site copy of [url]" · "Rebuild [url] as Source components" · "Clone [url] into Workbench" · "Match [url]'s design in Source" · "Import all blog posts / case studies from [url] into Source" · "Migrate [url]'s content into Drupal content types" · "Turn this Figma design into a Source site" · any request to recreate a live URL's design as Source components or to bring its repeatable content into Drupal content types rendered via SWR.

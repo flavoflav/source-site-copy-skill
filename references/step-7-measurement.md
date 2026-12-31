@@ -223,7 +223,7 @@ print(round(100*(1-(s/f)/255),2) if f>0.0005 else 0.0)")
   canvas-normalized odiff count — inflation of 20–50 points per page.
 - `--parsable-stdout` prints `diffCount;diffPercentage`. Exit code **22 is the normal "images differ" result** — do not `set -e` past it or treat it as failure.
 - `--diff-mask` writes only the changed pixels on a transparent background. Without it odiff paints red over a copy of the base image, and Stage 4 would count every red pixel in the *design* (buttons, brand colour) as a delta.
-- `--antialiasing` mechanizes what used to be a manual judgment ("note AA regions as acceptable") — do not hand-annotate anti-aliasing; the flag owns it.
+- Do not add `--antialiasing`, and do not hand-annotate anti-aliased regions either: the table above is what the flag does to the mask, and the score already absorbs edge differences that small.
 - `--threshold` is per-pixel colour distance 0–1; 0.1 is odiff's default and the right bar. 0.05 flags JPEG re-encode noise on every Step 4 image.
 - Flag spellings drift between odiff versions. Run `odiff --help` once at the start of Step 7 and adjust; if `--parsable-stdout` is absent, parse the `Different pixels: N (P%)` line instead.
 

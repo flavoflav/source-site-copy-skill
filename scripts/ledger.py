@@ -15,28 +15,39 @@ from pathlib import Path
 FILE, LOCK = Path('recon/parity.json'), Path('recon/.parity.lock')
 
 
-def read():
-    return json.loads(FILE.read_text()) if FILE.exists() else {}
+STALE = 60   # seconds. A writer holds the lock for milliseconds; an older one was left by a killed process.
+
+
+def read(file=FILE):
+    return json.loads(file.read_text()) if file.exists() else {}
 
 
 @contextmanager
-def edit():
+def edit(file=FILE, lock=LOCK):
+    """Read, change and replace a ledger file under its lock. component_gate.py
+    uses this for recon/components.json with a lock of its own."""
     for _ in range(100):
         try:
-            LOCK.mkdir()
+            lock.mkdir()
             break
         except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > STALE:
+                    lock.rmdir()
+                    continue
+            except OSError:
+                pass
             time.sleep(0.2)
     else:
-        sys.exit(f'{LOCK} is still held after 20s; remove it if no scoring is running')
+        sys.exit(f'{lock} is still held after 20s; this change is NOT recorded, run it again')
     try:
-        d = read()
+        d = read(file)
         yield d
-        tmp = FILE.with_suffix('.json.tmp')
+        tmp = file.with_suffix('.json.tmp')
         tmp.write_text(json.dumps(d, indent=1))
-        os.replace(tmp, FILE)
+        os.replace(tmp, file)
     finally:
-        LOCK.rmdir()
+        lock.rmdir()
 
 
 def last(ledger, slug, width):

@@ -78,7 +78,7 @@ skip = ((json.load(open('recon/parity.json')) if os.path.exists('recon/parity.js
 short = L['visibleImgCount'] - skip.get('count', 0) - Wb['visibleImgCount']
 if short > 0: bad.append(f"IMAGES: live shows {L['visibleImgCount']} image(s), the build {Wb['visibleImgCount']} (left out on purpose? scripts/ledger.py skip-images)")
 if Wb['visibleImgCount'] < Wb['imgCount']: bad.append('IMAGES: ' + f"{Wb['imgCount']-Wb['visibleImgCount']} image(s) load but render nothing on wb")
-if len(Wb['duplicateImgSrcs']) > len(L['duplicateImgSrcs']): bad.append(f"duplicate assets on wb: {Wb['duplicateImgSrcs'][:3]}")
+if 'duplicateImgSrcs' in L and len(Wb['duplicateImgSrcs']) > len(L['duplicateImgSrcs']): bad.append(f"duplicate assets on wb: {Wb['duplicateImgSrcs'][:3]}")
 missing = sorted(set(L['fontsLoaded']) - set(Wb['fontsLoaded']))
 if missing: bad.append(f"fonts loaded on live but not wb: {missing} (self-host them or record a known ceiling)")
 if L.get('h1') and Wb.get('h1') and (L['h1']['size'] != Wb['h1']['size'] or L['h1']['weight'] != Wb['h1']['weight']): bad.append(f"h1 live {L['h1']['size']}/{L['h1']['weight']} wb {Wb['h1']['size']}/{Wb['h1']['weight']}")
@@ -93,7 +93,8 @@ fi
 # agreement and blinds the metric to how much of the page is absent.
 HA=$(vipsheader -f height "$L"); HB=$(vipsheader -f height "$B")
 M=$(( HA < HB ? HA : HB ))
-T=$(mktemp -d "${TMPDIR:-/tmp}/measure.XXXXXX"); trap 'rm -rf "$T"' EXIT
+LOCK=recon/.parity.lock; HELD=0   # the ledger lock; the trap gives it back if this pass dies holding it
+T=$(mktemp -d "${TMPDIR:-/tmp}/measure.XXXXXX"); trap 'rm -rf "$T"; [ "$HELD" = 1 ] && rmdir "$LOCK" 2>/dev/null' EXIT
 vips crop "$L" "$T/ln.png" 0 0 "$W" "$M"
 vips crop "$B" "$T/bn.png" 0 0 "$W" "$M"
 HEIGHT_DELTA=$(python3 -c "print(round(100*($HB-$HA)/$HA, 1))")
@@ -155,11 +156,14 @@ GATES="{\"content\":$CONTENT,\"text\":$TEXT,\"images\":$IMAGES}"
 # is serialised with an atomic mkdir lock and a per-process temp file.
 [ -f recon/parity.json ] || echo '{}' > recon/parity.json
 TS=$(date -u +%FT%TZ)
-LOCK=recon/.parity.lock
 for _ in $(seq 1 100); do
-  if mkdir "$LOCK" 2>/dev/null; then break; fi
+  if mkdir "$LOCK" 2>/dev/null; then HELD=1; break; fi
+  # A scorer that was killed leaves its lock behind: one older than a minute is nobody's.
+  [ -n "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$LOCK" 2>/dev/null
   sleep 0.2
 done
+# Appending without the lock can drop another agent's entry, so do not.
+[ "$HELD" = 1 ] || { echo "FAIL $slug: $LOCK is still held after 20s, this pass is NOT recorded - run the pass again"; exit 1; }
 if jq --arg s "$slug" --argjson p "$PASS" --argjson o "$SCORE" --argjson b "$BLANK" \
    --argjson f "$SELF" --argjson h "$HEIGHT_DELTA" --arg t "$TS" --arg w "$W" \
    --argjson g "$GATES" --argjson target "$TARGET" --arg i "${INPUTS:-}" \
@@ -169,12 +173,12 @@ if jq --arg s "$slug" --argjson p "$PASS" --argjson o "$SCORE" --argjson b "$BLA
    recon/parity.json > "$T/parity.json"; then
   mv "$T/parity.json" recon/parity.json
 else
-  rmdir "$LOCK" 2>/dev/null || true
+  rmdir "$LOCK" 2>/dev/null || true; HELD=0
   # Going on would print a verdict from the previous pass's entry.
   echo "FAIL $slug: ledger append failed, this pass is NOT recorded - check that recon/parity.json is valid JSON"
   exit 1
 fi
-rmdir "$LOCK" 2>/dev/null || true
+rmdir "$LOCK" 2>/dev/null || true; HELD=0
 echo "$slug pass $PASS @${W}: parity=$SCORE (blank=$BLANK self=$SELF margin=$(python3 -c "print(round($SCORE-$BLANK,2))") ink=${INK:-auto}) height=${HEIGHT_DELTA}% cascade=${CASCADE:-none}"
 echo "  LOOK (once per page view, when it first passes or stops moving): recon/screens/review/$slug-$BP-sbs-full.png (full res)  overview: recon/diffs/$slug-$BP-sbs.png  ledger: recon/layout/$slug.$BP.ledger.txt"
 

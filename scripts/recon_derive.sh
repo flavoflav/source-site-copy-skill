@@ -19,7 +19,7 @@ mkdir -p recon/css public/fonts
 unwrap () { if head -c1 "$1" | grep -q '"'; then jq -r . "$1" > "$1.tmp" && mv "$1.tmp" "$1"; fi; }
 
 echo "== fonts, breakpoints, stylesheets"
-agent-browser --session "$S" set viewport 1455 900 1 >/dev/null
+agent-browser --session "$S" set viewport "$(python3 "$HERE/viewports.py" get desktop width)" "$(python3 "$HERE/viewports.py" get desktop height)" 1 >/dev/null
 # shellcheck source=/dev/null
 . "$HERE/live.sh"
 live_open "$S" "$URL" || exit $?

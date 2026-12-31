@@ -73,9 +73,9 @@ List its URLs without touching the primary inventory:
 python3 scripts/sitemap.py <url> --locale fr --all --out recon/i18n/fr
 ```
 
-Fetch them like any live page (paced, one at a time, same stop rule), extract
-with the same extractors, and add `original → their translation` pairs to the
-memory. Translate only what has no pair, and count both in the report.
+Dump them with `scripts/dump_bundle.sh i18n/fr/<bundle> <urls-file>` (paced, one at a time, same stop rule and
+cooldown as any live page; running it again resumes), extract with `python3 scripts/extract_blog.py i18n/fr/<bundle>`,
+and add `original → their translation` pairs to the memory. Translate only what has no pair, and count both in the report.
 
 **Translate the rest** from the harvested records and page specs, not from
 Source screens. Split the strings into chunks and give each chunk to an agent

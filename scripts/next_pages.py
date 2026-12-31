@@ -6,10 +6,13 @@ built from has changed since: its page spec, the components it uses (and what
 they import), the files every page shares, and the live capture it is compared
 with. A view at its recorded ceiling is skipped on the same terms. Old scores are
 judged by today's targets and ceilings (ledger.py). --all lists everything (the final check).
+When the reference is Figma, a tablet or mobile view that has no frame is left out and
+named on stderr. Desktop is never left out: every page needs that frame.
 """
 import hashlib, json, re, sys
 from pathlib import Path
 
+import figma_ref
 import ledger
 import viewports
 
@@ -70,7 +73,7 @@ def main():
     if len(args) != 1:
         sys.exit(__doc__)
     everything, cfg, cache = '--all' in sys.argv, viewports.load(), {}
-    book, files = ledger.read(), {}
+    book, files, frames = ledger.read(), {}, figma_ref.frames()
     for bp in args[0].split(','):
         if bp not in cfg['viewports']:
             sys.exit(f"unknown viewport {bp} (have: {', '.join(viewports.ordered(cfg))})")
@@ -78,6 +81,9 @@ def main():
         built = Path('recon/screens') / ('wb' if bp == 'desktop' else f'wb-{bp}')
         for page in json.loads(Path('recon/pages.json').read_text()):
             slug = page['slug']
+            if frames is not None and bp != 'desktop' and f'{slug}@{bp}' not in frames:
+                print(f'NO FRAME {slug} at {bp}: not scored, check it by eye', file=sys.stderr)
+                continue
             if slug not in files:
                 files[slug] = files_for(slug)
             now = fingerprint(slug, bp, [width, height], files[slug], cache)

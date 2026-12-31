@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/capture.sh <session> <slug> <url> <viewport> [--wb] [--harness] [--no-raw] [--prime]
+# scripts/capture.sh <session> <slug> <url> <viewport> [--wb] [--harness] [--no-raw] [--prime] [--short-ok]
 # <viewport> is a name from recon/viewports.json: desktop, tablet, mobile (scripts/viewports.py).
 #
 # THE capture contract, as a script. Both sides of every diff MUST run this -
@@ -22,8 +22,12 @@
 #   --prime    this session has not loaded the page at desktop yet. Browsers reuse
 #              a larger cached srcset image, and the live reference was captured
 #              desktop first, so load desktop once before a smaller viewport.
-# Env: OUTDIR / SPECDIR override the output directories (ceiling.sh); the live
-# pacing variables are in live.sh.
+#   --short-ok a build capture no taller than the viewport is not a failure
+#              (component_gate.py: a page that holds one short band so far; it
+#              checks the band itself rendered).
+# Env: OUTDIR / SPECDIR override the output directories (ceiling.sh,
+# component_gate.py); with SPECDIR the render file is <name>.render.json beside
+# the spec. The live pacing variables are in live.sh.
 # Exit codes for a live page: 43 off limits, 44 gone (404/410), 75 site refused.
 #
 # WIDTH, the part that silently corrupts everything downstream:
@@ -37,8 +41,8 @@
 # Assert, never assume: this script fails loudly rather than emitting a bad PNG.
 set -euo pipefail
 S="$1"; SLUG="$2"; URL="$3"; BP="$4"; shift 4
-WB=0; HARNESS=0; RAW=1; REVIEW=0; PRIME=0
-for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; --review) REVIEW=1;; --prime) PRIME=1;; *) echo "unknown flag $a"; exit 2;; esac; done
+WB=0; HARNESS=0; RAW=1; REVIEW=0; PRIME=0; SHORT_OK=0
+for a in "$@"; do case "$a" in --wb) WB=1;; --harness) WB=1; HARNESS=1;; --no-raw) RAW=0;; --review) REVIEW=1;; --prime) PRIME=1;; --short-ok) SHORT_OK=1;; *) echo "unknown flag $a"; exit 2;; esac; done
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TARGET=$(python3 "$HERE/viewports.py" get "$BP" width); H=$(python3 "$HERE/viewports.py" get "$BP" height)
@@ -50,7 +54,8 @@ else
   SPEC="recon/spec/${SLUG}.${BP}.json"; RENDER="recon/render/${SLUG}.${BP}.json"
 fi
 OUT="${OUTDIR:-$OUT}"
-if [ -n "${SPECDIR:-}" ]; then SPEC="$SPECDIR/$(basename "$SPEC")"; RENDER="$SPECDIR/$(basename "$RENDER")"; fi
+# The spec and the render file share a name, so in one folder the render file gets its own.
+if [ -n "${SPECDIR:-}" ]; then SPEC="$SPECDIR/$(basename "$SPEC")"; RENDER="$SPECDIR/$(basename "$RENDER" .json).render.json"; fi
 mkdir -p "$OUT" "$(dirname "$SPEC")" "$(dirname "$RENDER")" recon/raw recon/html
 # A failed build capture must not leave a picture to be scored: not the last
 # pass's, and not a bad one of its own (the viewport-height check runs after the shot).
@@ -154,7 +159,7 @@ fi
 SH_H=$(vipsheader -f height "$SHOT")
 # A capture at exactly viewport height means the page did NOT render - an empty
 # body still screenshots cleanly. Fail loudly; this is otherwise invisible.
-if [ "$SH_H" -le "$H" ] && [ "$WB" = 1 ]; then
+if [ "$SH_H" -le "$H" ] && [ "$WB" = 1 ] && [ "$SHORT_OK" = 0 ]; then
   echo "FAIL ${SLUG}.${BP}: capture is exactly viewport height (${TARGET}x${SH_H}) - the page did not render. Check the component tree before trusting any score."
   exit 1
 fi
