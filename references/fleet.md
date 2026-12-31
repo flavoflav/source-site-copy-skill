@@ -29,7 +29,7 @@ Roles come from `recon/components.md` and `recon/bands.json`, not from a fixed l
 
 | role | owns | notes |
 |---|---|---|
-| **frame** | page-stack/container, main wrapper, footer, the page template or regions | **Goes first**: every page depends on the container. Commit it the moment it lints. |
+| **frame** | page-stack/container, main wrapper, footer, the page templates | **Goes first**: every page depends on the container. Commit it the moment it lints. |
 | **header** | the one navigation component and every nav state | Usually the critical path (hover, dropdowns, mobile sheet, scroll state). Split it from the frame agent so it starts immediately. |
 | **component family `<name>`** | a coherent group (hero + tiles, media cards + grid, list + row) | Group by shared props and by which page uses them, not by count. |
 | **page `<slug>`** | `pages/<slug>.json`, `recon/diffs/<slug>*`, its build script | Often folded into the family agent that owns most of that page's components. |
@@ -55,7 +55,7 @@ Your pass is desktop only. The lead runs tablet and mobile once every page is do
 ## Environment
 - Workbench: http://localhost:<port> — already running; never start another. Page preview `/page/<slug>`
   (harness iframe → capture with `--harness`). Component ids: from the preview manifest.
-- How chrome renders in THIS toolchain (page template vs regions vs layout file) — whichever the project detected.
+- How chrome renders in THIS toolchain (`page-templates/`, or `regions/` before CLI 0.24) and which template each page uses.
 - Tailwind rescans only on change: a new component file gets no classes until a source file changes
   (`touch src/global.css`) before capturing. Never build class names from template strings.
 - agent-browser: unique session names (`<prefix>-<role>-*`); `close` before first use (a daemon keeps the cwd it was

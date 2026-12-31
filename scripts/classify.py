@@ -187,7 +187,7 @@ Path('recon/census.json').write_text(json.dumps(out, indent=1))
 print(f"{len(rows)} pages, {len(families)} chrome famil{'y' if len(families)==1 else 'ies'} (clustered on MEASURED header/footer height, never class names):")
 for f in families:
     print(f"  family {f['id']}: header {f['headerH']}px footer {f['footerH']}px  x{len(f['pages'])}  {', '.join(f['pages'][:8])}{' ...' if len(f['pages'])>8 else ''}")
-if len(families) > 1: print("  >1 family => regions are GLOBAL in Canvas; chrome moves into page specs (SKILL.md Step 6 cutover).")
+if len(families) > 1: print("  >1 family => one page template per family; pages outside the default family name theirs (references/page-templates.md).")
 print(f"\nband census ({len(census)} structural types across all pages) - one component per type, built BEFORE any page:")
 for t, c in census.most_common(40):
     lab = (' [' + ', '.join(f'{k} x{v}' for k, v in labels[t].most_common(3)) + ']') if labels[t] else ''

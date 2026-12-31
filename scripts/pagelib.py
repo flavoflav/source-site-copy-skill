@@ -1,4 +1,4 @@
-"""Shared helpers for authoring Canvas page/region specs.
+"""Shared helpers for authoring Canvas page and page template specs.
 
 The one rule that bites: a page spec's `elements` map is ORDER SENSITIVE. A
 parent must be inserted before any element it references from a slot, or
@@ -14,13 +14,19 @@ def node(component, props=None, slots=None):
     return {"_c": component, "_p": props or {}, "_s": slots or {}}
 
 
+def page_content():
+    """Where the page goes inside a page template. Exactly one per template."""
+    return node("marker.page_content")
+
+
 def emit(nodes):
     """Flatten a list of root nodes into an ordered Canvas `elements` map."""
     els = {}
 
     def walk(n):
         key = str(uuid.uuid4())
-        entry = {"type": f"js.{n['_c']}"}
+        marker = n["_c"].startswith("marker.")
+        entry = {"type": n["_c"] if marker else f"js.{n['_c']}"}
         if n["_p"]:
             entry["props"] = n["_p"]
         # Insert the parent BEFORE recursing so it precedes its children.
@@ -37,13 +43,16 @@ def emit(nodes):
     return els
 
 
-def write_page(path, title, url_path, nodes, description=""):
+def write_page(path, title, url_path, nodes, description="", page_variant=None):
+    """`page_variant` names a page-templates/<id>.json other than the default."""
     page = {
         "title": title,
         "path": url_path,
         "description": description,
         "elements": emit(nodes),
     }
+    if page_variant:
+        page["pageVariant"] = page_variant
     with open(path, "w") as fh:
         json.dump(page, fh, indent=2, ensure_ascii=False)
     return len(page["elements"])
@@ -59,11 +68,27 @@ def img(src, alt="", width=None, height=None):
     return o
 
 
-def write_region(path, region_name, nodes):
-    """Region spec (regions/<name>.json). Chrome (header, footer) lives here,
-    once, when canvas.config has a regionsDir and layout.jsx renders
-    <Region name=...>. Never inline chrome into every page spec."""
-    region = {"region": region_name, "elements": emit(nodes)}
+def write_page_template(path, label, nodes, default=False, description=""):
+    """Page template (page-templates/<id>.json): the header and footer around
+    every page that uses it. `nodes` holds page_content() exactly once, at any
+    depth. One template is the site default; the others are named by the pages
+    that use them (write_page's page_variant)."""
+    elements = emit(nodes)
+    markers = sum(e["type"] == "marker.page_content" for e in elements.values())
+    if markers != 1:
+        raise ValueError(f"{path}: needs page_content() exactly once, has {markers}")
+    template = {"label": label, "status": True, "default": default, "elements": elements}
+    if description:
+        template["description"] = description
+    with open(path, "w") as fh:
+        json.dump(template, fh, indent=2, ensure_ascii=False)
+    return len(elements)
+
+
+def write_region(path, nodes, status=True):
+    """LEGACY region (regions/<name>.json): only for a project on Canvas CLI
+    0.23 or older. Newer CLIs ignore region files; use write_page_template."""
+    region = {"status": status, "elements": emit(nodes)}
     with open(path, "w") as fh:
         json.dump(region, fh, indent=2, ensure_ascii=False)
     return len(region["elements"])

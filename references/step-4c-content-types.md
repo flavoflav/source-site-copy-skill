@@ -1,14 +1,14 @@
 # Step 4c — Content types: model dynamic content as Drupal entities
 
-This is the workflow companion to **Step 4c** referenced from SKILL.md. Open it whenever the user wants to migrate dynamic/repeatable content (blog posts, news articles, case studies, products, team bios, knowledge-base entries) from a source site into Drupal content types so editors can manage instances in the admin UI and a single React component renders any node via JSON:API + SWR.
+This is the workflow companion to **Step 4c** referenced from SKILL.md. Open it whenever the user wants to migrate dynamic/repeatable content (blog posts, news articles, case studies, products, team bios, knowledge-base entries) from a source site into Drupal content types so editors can manage instances in the admin UI and one set of components renders every node.
 
-Pair this file with [content-type-migration.md](content-type-migration.md), which holds the deep code samples (full scrape script, full React component, content template) and the cross-referenced failure-mode log.
+Pair this file with [content-type-migration.md](content-type-migration.md), which holds the deep code samples (full scrape script, components, content template) and the cross-referenced failure-mode log.
 
 ---
 
 ## Why this step exists
 
-Some pages on a source site are **content**, not chrome. Blog posts, news articles, case studies, product pages, team bios, knowledge-base entries — pages where each instance shares one layout but the body changes. Treating those as static page JSON files defeats CMS editability: every typo fix needs a developer. Treating them as Drupal **content types** with **nodes** lets editors manage them in the admin UI, and one React component renders any instance via a JSON:API fetch.
+Some pages on a source site are **content**, not chrome. Blog posts, news articles, case studies, product pages, team bios, knowledge-base entries — pages where each instance shares one layout but the body changes. Treating those as static page JSON files defeats CMS editability: every typo fix needs a developer. Treating them as Drupal **content types** with **nodes** lets editors manage them in the admin UI, and one content template renders every instance, with its fields bound to component props.
 
 This step is where the skill graduates from "visual clone" to "real CMS site." **Do not run it for every page.** Most marketing pages (home, pricing, about) are one-of-a-kind and belong in `pages/*.json`. Only repeatable, list-rendered content goes here.
 
@@ -170,54 +170,34 @@ batch_create_nodes(bundle="blog_post", nodes=[...], options={return_details: fal
 
 Each batch returns total/successful/failed counts. On failure, the response details which node's which field failed — fix and retry that batch.
 
-Verify with `list_entities(entity_type="node", bundle="blog_post", limit=…)` — count matches your input.
+Count them **as a visitor**, not with `list_entities`: that call is signed in, so it also counts nodes nobody else can see.
+
+```bash
+python3 scripts/content_api_check.py --site <source-public-url> --bundle blog_post --expected <nodes sent>
+```
+
+Never set an imported node back to `draft` afterwards; later API edits to it are then refused.
 
 Full node-builder script in [content-type-migration.md](content-type-migration.md#node-import-pipeline).
 
-### 6. Build one React component that renders any node
+### 6. Build the node page parts and one list component
 
-The contract: prop `slug` (or any entity field — see "forgiving matcher" below) → component fetches the matching node and renders. One component handles all instances; the body HTML differs per post.
+The node's own fields arrive as **props**, bound by the content template (step 7). Only *other* nodes (an index page, related items) are fetched. Full annotated code: [content-type-migration.md](content-type-migration.md#node-page-and-list-components-annotated). The high points:
 
-The full annotated React component is in [content-type-migration.md](content-type-migration.md#react-component-template-annotated). The high points:
+- **Split the node page**: `post_header` (title, date, author, image as props), the catalogue's `rich_text` for the body, `post_list` for related items. No `slug` prop and no lookup of the page's own node: text fetched in the browser is missing from the HTML Source serves (about 10% of body text present, against 100% when bound).
+- **One helper builds every request**, `src/lib/content.js`. It asks for only the fields a card shows, brings images along with `include=<field>.media_image`, follows `links.next` past the 50-row limit, and adds the language. Hooks (`useJsonApiClient`, `useSiteContext`) are called in the component's own `index.jsx`.
+- **Run the exact request once with `curl` before writing the render code**, and take field names from the answer. A 400 names the valid ones.
+- **Images use `<Image>` with the stored alt text**, never the post title. Fetched image URLs get the site's `baseUrl` in front, because Workbench previews have no origin.
+- **Body HTML: `processed`, through `dangerouslySetInnerHTML`, inside `prose`** (mandatory per Step 3). `<FormattedText>` re-processes the images in it.
+- **Selection lists arrive as `[{value, label}]`**. Use `labelsOf()`; otherwise `[OBJECT OBJECT]` renders.
 
-- **No JSON:API include**. Includes 400 on most Source Canvas installs (filtering on relationships is brittle). Fetch the bare collection (`/api/node/<bundle>`) and resolve hero/author media in a **second fetch per displayed node** (`/api/media/image/<uuid>`). SWR dedupes both, so total network is one bundle call + one fetch per visible hero.
-- **Absolute URLs only**. The Workbench preview iframe is a `srcdoc` document with no usable origin. Read the Source URL from `window.drupalSettings.canvasData.v0.baseUrl` and prefix it to every API call and image URL. Relative URLs route through Canvas's `/canvas/template/.../component/null/...` rewriter, which 303s to nowhere.
-- **Render hero as CSS `background-image`, not `<img>`**. Canvas's astro-hydration layer intercepts every `<img>` tag and runs it through a responsive-image processor that requires an `alternateWidths` query param. Plain CDN/file URLs don't carry that param, so the processor swallows the image. `background-image` on a `<div>` bypasses the processor.
-- **Body HTML: `dangerouslySetInnerHTML`, not `<FormattedText>`**. Same root cause — `FormattedText` wraps `<img>` tags inside the body. Plain `dangerouslySetInnerHTML` renders the body's HTML directly, with no Canvas processor in the middle. **Wrap that body in `@tailwindcss/typography`'s `prose` classes** (mandatory per Step 3) — the plugin, not hand-rolled utilities, owns paragraph/heading/list/link styling for the rendered HTML.
-- **Translate `public://` stream URIs to `/sites/default/files/`**. JSON:API sometimes returns the unresolved Drupal stream URI instead of the public path. The component does this translation before rendering.
-- **Forgiving matcher**. The editor may bind `slug` to Title, Path, or NID via Canvas's field-link chip — none of which is what the code expects literally. Try matchers in order: `path.alias` → case-insensitive `title` → numeric `drupal_internal__nid` → fuzzy `endsWith(/slug)`. Whatever the editor picks resolves correctly.
-- **Unwrap typed-field envelopes**. List/datetime fields arrive as `{value: "x"}` from JSON:API. Read `.value` before label lookup, otherwise `[OBJECT OBJECT]` shows up in the rendered output.
+Needs `drupal-canvas` 0.7.1 or later.
 
-### 7. Bind the component to a content template (optional but recommended)
+### 7. Bind the fields in a content template (required)
 
-So editors don't type slugs manually, add a content template at `content-templates/node.<bundle>.full.json` that auto-fills the component's `slug` prop from the entity's `path.alias`:
+`content-templates/node.<bundle>.full.json` places those components and binds each prop to a field. Run `npx canvas agents-context content-templates` and copy the expressions from `.agents/drupal-canvas/prop-sources.json`; do not compose them by hand. Worked example: [content-type-migration.md](content-type-migration.md#content-template-field-bindings).
 
-```json
-{
-  "label": "Blog Post — Full content",
-  "entityType": "node",
-  "bundle": "blog_post",
-  "viewMode": "full",
-  "elements": {
-    "main": {
-      "type": "js.blog_post",
-      "props": {
-        "slug": {
-          "sourceType": "entity-field",
-          "expression": "ℹ︎␜entity:node:blog_post␝path␞␟alias"
-        }
-      }
-    }
-  }
-}
-```
-
-On Acquia Source, the canvas CLI **cannot push content templates** (the `page_template:administer` endpoint rejects client-credentials OAuth — only user-delegated auth works, which the CLI doesn't use). Two options:
-
-1. Author the template via the Drupal admin UI (Structure → Canvas → Content templates), pasting the JSON from your local file
-2. Use a user-delegated `CANVAS_ACCESS_TOKEN` (extracted from the MCP session) instead of client credentials
-
-The local JSON file is still validated by `npx canvas validate` and committed for source-of-truth.
+Deploying, if the user agreed to it in Step 0.5: check that the OAuth client has the `canvas:content_template` scope, try the CLI push once, and fall back to the admin UI (Structure → Canvas → Content templates). It has worked on one install and been refused on another. The JSON file is validated by `npx canvas validate` and committed either way.
 
 ---
 
@@ -227,7 +207,8 @@ The local JSON file is still validated by `npx canvas validate` and committed fo
 - Every URL in the bundle's scrape inputs has a published node — verify via `list_entities`.
 - Every node has a path alias matching its source URL (`/blog/<slug>` etc.).
 - Every node's hero_image (and author_photo, if scraped) is a `{target_id: <mid>}` referencing a real media entity — verify a sample via `list_entities(entity_type="media", filters={drupal_internal__mid: <mid>})`.
-- The bundle's React component, when mounted with a representative slug, renders title + subtitle + hero + body + author + CTA without console errors. Verify in Workbench.
+- `python3 scripts/content_api_check.py` exits 0 for every bundle (visitor's view: count, aliases, images, body text in the served HTML).
+- The content template is deployed, and one node per bundle was opened logged out and read.
 
 If a node is missing or a field is empty, fix it now. Nodes have aliases; aliases are stable URLs editors and customers will share. Backfilling later breaks shared links.
 
@@ -235,5 +216,5 @@ If a node is missing or a field is empty, fix it now. Nodes have aliases; aliase
 
 ## See also
 
-- [content-type-migration.md](content-type-migration.md) — full code samples (Playwright scrape script, React component, content template, upload pipeline) and the field-tested failure-mode log
+- [content-type-migration.md](content-type-migration.md) — full code samples (scrape script, components, content template, upload pipeline) and the field-tested failure-mode log
 - [lessons.md](lessons.md) — every gotcha from past runs, tagged `[rule]` or `[observed — verify]`

@@ -39,9 +39,9 @@ Each stage produces named files the next stage reads, and each has a gate that m
 | 4b/4c Source data | menus (entity links), content types | `source-pages.json`, `menus.json`, nodes | menus published and serving |
 | 4d translate *(multilingual)* | translate incoming content, load node, media and menu translations | `recon/i18n/<code>/tm.json` | dry run shows nothing missing; `i18n_check.py` passes |
 | 5 components | one component per band type, navigation first | `src/components/*` | `spec_conform` clean, parity ≥ 90, ≤ 2 nav components |
-| 6 pages | `pagelib.py` + `bands.py` build scripts; regions or per-page chrome | `regions/*.json`, `pages/*.json`, `navmap.json` | `canvas validate`, `path_contract.py` |
+| 6 pages | `pagelib.py` + `bands.py` build scripts; `build_chrome.py` | `page-templates/*.json`, `pages/*.json`, `navmap.json` | `canvas validate`, `path_contract.py` |
 | 7 diff loop | `diff_pass.sh desktop` until done, then `diff_pass.sh tablet,mobile`; look, diagnose, fix, run it again | `parity.json`, `recon/diffs/*` | `PASS` or `STOP` for every page view |
-| 8 push & report | components via CLI, pages via MCP, MID pass | Source pages live, `SITE_COPY_REPORT.md` | report generated from the ledger |
+| 8 push & report | components and pages via CLI, header/footer and publishing via MCP | Source pages live, `SITE_COPY_REPORT.md` | report generated from the ledger |
 
 ---
 
@@ -57,9 +57,9 @@ These are used precisely everywhere below. Past runs stalled on "Canvas vs Nebul
 
 | Name | What it is | Where it appears in this skill |
 |---|---|---|
-| **Nebula** | The scaffolding script and the **local project directory it creates**. site-copy is invoked from inside a Nebula project: `canvas.config.json`, `src/components/*/component.yml`, `pages/`, `regions/`, `src/global.css`, and the Workbench dev server (`npm run dev` → `canvas-workbench`). The `nebula-*` skills describe this directory's conventions. | every local step: capture, build, preview, measure |
+| **Nebula** | The scaffolding script and the **local project directory it creates**. site-copy is invoked from inside a Nebula project: `canvas.config.json`, `src/components/*/component.yml`, `pages/`, `page-templates/`, `src/global.css`, and the Workbench dev server (`npm run dev` → `canvas-workbench`). The `nebula-*` skills describe this directory's conventions. | every local step: capture, build, preview, measure |
 | **Workbench** | The local preview server inside the Nebula project. It renders the components and page specs and is the **build side of every diff**. Nothing on Workbench is visible to anyone else. | Steps 5–7 |
-| **Canvas** | The **visual editor inside Source**. What you build are Canvas code components (`component.yml` + React) and Canvas page/region layouts. The `canvas` CLI validates locally and pushes components to Canvas; pages and regions on Source are authored through Source MCP. | component contract, validation, push |
+| **Canvas** | The **visual editor inside Source**. What you build are Canvas code components (`component.yml` + React) and Canvas page and page template layouts. The `canvas` CLI validates locally and pushes components and pages to Canvas; media, menus, page templates and publishing on Source go through Source MCP. | component contract, validation, push |
 | **Source** | **Acquia Source, the remote CMS** that hosts Canvas, media, menus, content types and the live site. The only remote target this skill has. | Steps 4, 4b, 4c, 8 |
 
 **Pre-flight identity check.** `canvas.config.json` + `src/components/` + a `dev` script that runs `canvas-workbench` = you are inside a Nebula project. If any is missing, **stop and ask the user to scaffold one with the Nebula script and re-run from inside it**; never scaffold speculatively and never write components anywhere else.
@@ -68,8 +68,8 @@ Two flags go into `recon/project.json`:
 
 | Flag | Signal | Effect |
 |---|---|---|
-| `regions` | `canvas.config` has `regionsDir` and `layoutPath` renders `<Region name=…>` | Chrome (navigation, footer) is authored **once** in `regions/*.json` (Step 6) when the census finds one chrome family, never inlined per page. |
-| `remote` | `source` when `CANVAS_SITE_URL` (`.env`, `.env.local`, shell, MCP config) ends with `.cms.acquia.site` or the user names Acquia Source; `workbench-only` when the user scoped the run to a local copy | `source`: media, menus, content types and pages go to Source through Source MCP and components through the narrow CLI contract (Step 8). `workbench-only`: nothing leaves the machine; Steps 4b, 4c and 8's push are skipped and reported as such. Getting this wrong later destroys local work. |
+| `chrome` | `page-templates` when `npx canvas --version` is 0.24 or later; `regions` when it is older and `canvas.config` has `regionsDir` | Navigation and footer are authored **once** around the page (Step 6), never inlined per page. `page-templates`: set `"sync": {"pages": false, "pageTemplates": false}` in `canvas.config.json` **now**, merged into what is there, or a later push creates every page twice and deletes the site's own templates. `regions`: recommend upgrading before the build. Both: [references/page-templates.md](references/page-templates.md). |
+| `remote` | `source` when `CANVAS_SITE_URL` (`.env`, `.env.local`, shell, MCP config) ends with `.cms.acquia.site` or the user names Acquia Source; `workbench-only` when the user scoped the run to a local copy | `source`: media, menus and content types go to Source through Source MCP, components and pages through the narrow CLI contract (Step 8). `workbench-only`: nothing leaves the machine; Steps 4b, 4c and 8's push are skipped and reported as such. Getting this wrong later destroys local work. |
 
 ---
 
@@ -90,7 +90,7 @@ Everything else loads at the step that first needs it. A resumed run does not re
 | Step 4c | `canvas-content-templates` + `references/step-4c-content-types.md` + `references/content-type-migration.md` | only if the user opted into content types |
 | Steps 4d, 5, 8 *(multilingual)* | `references/translation.md` | translating the content, language-aware components, loading and checking translations |
 | Step 5 | `canvas-component-definition`, `canvas-component-metadata`, `canvas-component-composability`, `canvas-component-utils`, `canvas-data-fetching`, `canvas-workbench`, `canvas-source-lessons-learned`; `nebula-component-creation`, `nebula-component-validation` (this directory's conventions) | the Canvas component contract; cross-project error reference |
-| Step 6 | `canvas-page-definition`, `canvas-regions`; `acquia-source-canvas-pages` (Source; if not installed, Step 8's MCP contract below is self-contained — proceed); `nebula-workbench-pages`, `nebula-node-page-scaffold` (this directory's conventions) | page and region specs |
+| Step 6 | `canvas-page-definition` + `references/page-templates.md`; `acquia-source-canvas-pages` (Source; if not installed, Step 8's MCP contract below is self-contained — proceed); `nebula-workbench-pages`, `nebula-node-page-scaffold` (this directory's conventions) | page and page template specs |
 | Step 7 | `references/step-7-measurement.md`; `nebula-visual-verification` (optional) | the measurement pipeline |
 | Step 8 | `canvas-component-push` | dependency-order retries |
 
@@ -99,7 +99,7 @@ If a skill in this table is missing when its step arrives and its content is not
 **Two overrides this skill makes to the generic Canvas skills, stated here so they survive contact with a decomposition-minded agent:**
 
 1. **Navigation is one component.** `canvas-design-decomposition` and `canvas-component-composability` are decomposition-first; for the header, utility strip, sub-nav, section band, mega menu, mobile drawer and footer-nav cluster they are **overridden**. Every seam between nav components is a place for a spacing, caret-reservation or prop-passthrough bug, and those bugs are invisible to the parity metric until they move a row: on one run 7 nav components cost 23% of all commits. Step 5 has the gate.
-2. **Chrome is measured, not assumed singular.** Step 2.0's census decides whether there is one header/footer or several before regions are used.
+2. **Chrome is measured, not assumed singular.** Step 2.0's census decides whether there is one header/footer or several, and so how many page templates there are.
 
 ---
 
@@ -112,10 +112,10 @@ If a skill in this table is missing when its step arrives and its content is not
    - **"Is this site multilingual? Should the copy on Source be in more than one language?"** Say what `detect` found.
    - If yes: **"Which languages are used?"** Offer the detected ones (several can be picked; others can be typed). Ask which is the **primary** (built first, and Source's default language) and, for each other language the live site publishes, where its text should come from: **the live site's own version where a page has one, translating the rest** (recommended), or **translate everything from the primary**.
 
-   Record the answer: `python3 scripts/languages.py init --primary en --add fr:live --add de` (`init --primary en` for one language). If the answer is yes, read [references/translation.md](references/translation.md) now: it changes how components are built in Step 5, not just what happens at the end. Run the inventory below with `--locale <primary>` when the primary's pages sit under a prefix.
+   Record the answer: `python3 scripts/languages.py init --primary en --add fr:live --add de` (`init --primary en` for one language). If the answer is yes, read [references/translation.md](references/translation.md) now: it changes how components are built in Step 5, not just what happens at the end. If Source is the target, also run `python3 scripts/i18n_check.py --site <source-public-url> --preflight`: some Source sites ignore the language parameter, and there the translated lists and menus cannot work. If it fails, tell the user before building. Run the inventory below with `--locale <primary>` when the primary's pages sit under a prefix.
 4. **Page inventory, before the other questions.** `python3 scripts/sitemap.py <url>` reads the sitemaps named in `robots.txt` (then the usual sitemap paths) and writes `recon/urls-all.json` grouped by parent path, with the source sitemap of each group printed, plus a capped `recon/pages.json`. It requests each picked page once and leaves out dead ones (`--no-check` skips this); `NO DETAIL PAGES?` means every sampled URL in a group is dead, so model that content as data and raise it in the content-type question. It covers one language per run, taken from the URL (`/en/` keeps English only); `--locale xx` or `--locale all` overrides. **A `pages.json` or `urls-all.json` it did not write, or that was edited since, is kept**: the new result goes to `*.sitemap.json` beside it, and `--force` replaces it after a backup. Repeated prefixes (`/blog/…` ×17) are the content-type candidates. If there is no sitemap it falls back to `recon/nav.json`, so run it again after Step 1a.
 5. **One round of questions, one `AskUserQuestion` call** (plain text if the tool is unavailable), then wait:
-   - **Push contract.** "We are inside a Nebula project{ with regions}. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components only via `canvas push --yes --include-pages false --include-content-templates false` and never run `--include-pages`, `canvas reconcile-media` or `canvas pull` against Source. Pages and media go through Source MCP. Confirm?"
+   - **Push contract.** "We are inside a Nebula project. The target is {Acquia Source | Workbench only — nothing is pushed}. On Source I will push components with `canvas push`, and the pages with a second push from a prepared folder; new pages stay unpublished until I publish them. Media, menus and publishing go through Source MCP, and I never run `canvas pull` here. A push also **deletes components on the site that this project does not have**: is this site only for this build? If content types are in scope, may I try one push that adds the content templates? Otherwise you create them in the admin UI. The header and footer go into the site's default page template through MCP; if the site turns out to have several headers, may I also try one page template push, after showing you its plan? Confirm?" Record the answers in `recon/project.json`.
    - **Content types.** List the repeated prefixes from `urls-all.json` with counts and ask which become Drupal content types; one-off pages stay static. Record in `recon/content-types.json`. The editor workflow is the user's call.
    - **Viewports and match targets.** "Which three screen sizes should I match, and how closely? I finish desktop on every page first, then do tablet and mobile." Options: **desktop 1440 at 99, tablet 768 and mobile 375 at 80 (recommended)** · homepage 99 at desktop, other pages 95, tablet and mobile 80 · 97 at all three (slowest). Say in the question that other sizes or numbers can be typed in, that 100 is treated as "as close as the capture can show", and that missing text, images or sections fail at any target. Then record the answer:
      ```bash
@@ -187,7 +187,7 @@ It extracts fonts, `@font-face` sources, breakpoints and stylesheets; fetches an
 
 `recon_derive.sh` already ran `scripts/classify.py` (re-run it with `--label <class-prefix>` when the CMS stamps a block-type class you want as a human-readable label; grouping stays structural). Per-page decomposition alone misses what repeats *across* pages and what differs in the chrome; on one run this step took the second batch from 17 to 8.4 passes per page. `recon/census.json` carries four load-bearing answers — the first two drive decisions whenever the run covers more than 3 pages:
 
-1. **Page families, clustered on measured header and footer heights**, never on class names. One site served two headers and two footers under one shared footer class name; trusting the class shipped the wrong footer and added +576px desktop, +47% of page height, to every page of the second family. If the census finds more than one family, **regions are global** in Canvas (one `RegionsProvider` for the whole app, no per-page override) and chrome moves into the page specs — Step 6 names the cutover.
+1. **Page families, clustered on measured header and footer heights**, never on class names. One site served two headers and two footers under one shared footer class name; trusting the class shipped the wrong footer and added +576px desktop, +47% of page height, to every page of the second family. Each family becomes one page template (Step 6); the largest is the default.
 2. **Band census** — every content block across all pages, typed by structural fingerprint (class-agnostic, so a Tailwind build and a Drupal theme census the same way), with counts and page lists. This is the shared component catalogue: **build one component per band type before any page is built** (the component wave), so page agents assemble from proven parts instead of re-deriving them.
 3. **Renders-nothing list** — band types that are 0px tall on live must not become a node.
 4. **Heroes from `<picture><source srcset>`** per breakpoint, plus a `HERO TRAP` warning when the runtime `img.src` differs from the desktop source (Step 4).
@@ -289,7 +289,7 @@ Live renders on UA defaults; the build renders on Tailwind preflight. **Deleting
 
 **Scan → `fetch_list.py` → `exiftool` → `vips` → Source MCP `create_media`. No CLI media commands. Remote `workbench-only`: stop after the convert step; the local files under `public/media/` are what Workbench serves.**
 
-The Canvas CLI's media upload endpoint (`/canvas/api/v0/media/image/upload`) 503s in bursts on Source for every source format. Never `canvas reconcile-media` or `--include-pages` against Source.
+`canvas reconcile-media` is only for a run without Source MCP: it uploads an image once per page that uses it and fails on some at every run ([references/push-pages.md](references/push-pages.md)).
 
 1. **Scan.** Consolidate `recon/raw/*.json` (`imgs`, `bgImgs`, `heroPoster`) into `recon/media.json`: `[{"src","alt","w","h","pages":[…],"role":"hero|content|icon|logo|bg|misc"}]`, deduped by basename. **For any `<img>` inside a `<picture>`, the runtime `img.src` is the wrong source**: at a mobile-ish viewport or before layout settles it resolves to the mobile crop (100% wrong-hero rate on one run, 768×1280 portrait for a 1366×348 banner). Take hero candidates from `recon/census.json` `pages[].heroes` (the `<source srcset>` per breakpoint, written by `recon_derive.sh`), keep **both** derivatives as separate props (`imageDesktop`, `imageMobile`), and **pin derivative names** so scan order cannot hand the bare stem to the wrong raster (`<stem>--desktop.jpg`, `<stem>--mobile.jpg`).
 2. **Download** in one paced run: build `recon/media-urls.txt` (URL line + `  out=<role>/<basename>` line) from `media.json`, then `python3 scripts/fetch_list.py recon/media-urls.txt -d public/media`. Re-run it to resume.
@@ -303,12 +303,13 @@ The Canvas CLI's media upload endpoint (`/canvas/api/v0/media/image/upload`) 503
 
 | Where | Form | Why |
 |---|---|---|
-| `pages/*.json`, `regions/*.json`, `mocks.json` | `{"src": "/media/<role>/<file>", "alt", "width", "height"}` — local path, object form | `canvas validate` rejects a bare MID on an image prop; Workbench serves `public/` once linked (Step 6.5) |
+| `pages/*.json`, `page-templates/*.json`, `mocks.json` | `{"src": "/media/<role>/<file>", "alt", "width", "height"}` — local path, object form | `canvas validate` rejects a bare MID on an image prop; Workbench serves `public/` once linked (Step 6.5) |
 | `component.yml` `examples` for image props | a fully-qualified URL at the real aspect (`https://placehold.co/1200x800`) or omitted | Canvas's own lint requires a full URL there; remember Step 5's `examples` rule |
-| Source MCP page/region assembly (Step 8) | **scalar MID integer** (`backgroundImage: 371`) looked up in `recon/media-target-ids.json` | Source resolves it to the full media reference |
+| Page push (Step 8) | the local form stays; `stage_pages.py` adds `_provenance: {"<prop>": {"target_id": 371}}` to the staged copy | the CLI sends the media id from there; without it the image arrives empty |
+| Source MCP page assembly (older CLI) | **scalar MID integer** (`backgroundImage: 371`) looked up in `recon/media-target-ids.json`; in `set_page_variant_layout` it is `{"target_id": 371}` | Source resolves it to the full media reference |
 | Node fields (Step 4c) | `{"target_id": <mid>}` | entity reference |
 
-No `https://` CDN URLs and no `data:` URIs in page or region JSON: `grep -rE '"src": *"(https?:|data:)' pages/ regions/` must print nothing.
+No `https://` CDN URLs and no `data:` URIs in page or page template JSON: `grep -rE '"src": *"(https?:|data:)' pages/ page-templates/` must print nothing.
 
 ---
 
@@ -317,7 +318,7 @@ No `https://` CDN URLs and no `data:` URIs in page or region JSON: `grep -rE '"s
 **Remote = source: mandatory. Remote = workbench-only: skip the MCP calls, but the components still take `menuMachineName` and fall back to `itemsJson` / `FALLBACK_LINKS` so they work when a menu exists.** If the menus don't exist when a page first renders, the JSON:API call returns empty and the component falls through to its placeholder, destroying parity for the whole diff loop. Reference: `acquia-source-navigation-menus`.
 
 1. **Create the menus** from `menuMachineName` in `recon/nav.json` and `recon/footer-nav.json`: `create_menu(id="main-nav", label="Main Navigation")`, `create_menu(id="footer-nav", label="Footer Navigation")`. Lowercase, ≤ 32 chars, and not `main`/`footer` (reserved on many installs).
-2. **Create the page shells first, then link to the entity.** `internal:/path` stores the *alias*; when an editor changes the alias the menu link breaks or points at a stale path, because it was never bound to the entity. So for every in-build page, call `create_canvas_page(title, path)` now (an empty shell; Step 8 fills it), record `{slug, entity_type, id}` in `recon/source-pages.json`, and link with **`entity:<entity_type>/<id>`** (`entity:node/<nid>` for content-type nodes, the Canvas page entity type and id the create call returns for Canvas pages). Drupal then resolves through the alias system at render time and inherits redirects. Use `internal:/path` **only** for targets with no entity in this build, `route:<nolink>` for panel parents without a destination, `https://…` for external.
+2. **Create the page shells first, then link to the entity.** `internal:/path` stores the *alias*; when an editor changes the alias the menu link breaks or points at a stale path, because it was never bound to the entity. So for every in-build page, create an empty shell now (Step 8 fills it): `stage_pages.py shells`, the push it prints, `stage_pages.py collect` ([references/push-pages.md](references/push-pages.md); with a CLI older than 0.26, `create_canvas_page(title, path)`). Record `{slug, entity_type, id, uuid}` in `recon/source-pages.json`, and link with **`entity:<entity_type>/<id>`** (`entity:node/<nid>` for content-type nodes, `entity:canvas_page/<id>` for Canvas pages). Drupal then resolves through the alias system at render time and inherits redirects. Use `internal:/path` **only** for targets with no entity in this build, `route:<nolink>` for panel parents without a destination, `https://…` for external.
 3. **Top-level items**: `create_menu_item(menu_name, title, link, weight, expanded=true)` for each `nav.json.items[]` and each footer column heading. Capture each returned `uuid`.
 4. **Children**: same call with `parent="menu_link_content:<parent-uuid>"`, `weight` increasing in source order.
 5. **Publish**: new items are draft auto-saves. `ReadMcpResourceTool(uri="canvas://auto-saves")` → `[{autosave_key, data_hash}]` → one `publish_auto_saves(autosaves=[…])`. If the server reports no resource support, publish from the Drupal UI (Structure → Menus) and note it in the report.
@@ -329,9 +330,9 @@ Verify before Step 5: every menu item that targets a page in this build is an `e
 
 ## Step 4c — Content types (only the bundles the user opted into)
 
-Repeatable list content (blog posts, case studies, products, team bios) becomes Drupal content types so editors manage instances and one React component renders any node via JSON:API + SWR. One-off pages stay in `pages/*.json`. The user decided which in Step 0.5; `recon/content-types.json` is the source of truth.
+Repeatable list content (blog posts, case studies, products, team bios) becomes Drupal content types so editors manage instances and one content template renders every node. One-off pages stay in `pages/*.json`. The user decided which in Step 0.5; `recon/content-types.json` is the source of truth.
 
-Per bundle: (1) field list from 2–3 example pages; (2) `create_content_type` + one `batch_add_fields_to_content_type` (workflow ID is install-specific — read `/admin/config/workflow/workflows`); (3) two-stage scrape: browser dumps resolved HTML, `scripts/extract_<bundle>.py` (bs4, offline, re-runnable) extracts `{title, subtitle, hero, author, publishedDate, bodyHtml, inlineImages}`; (4) heroes to jpg → `create_media` → PUT, MID map saved per batch; (5) `batch_create_nodes` in chunks of ~8 with `path.alias`; (6) one component per bundle: `slug` prop → bare collection fetch (no `?include=`), per-media second fetch, absolute URLs from `drupalSettings.canvasData.v0.baseUrl`, hero as `background-image`, body via `dangerouslySetInnerHTML` in `prose`, forgiving matcher; (7) optional content template auto-binding `slug` from `path.alias` (deploy via admin UI; CLI push of templates is blocked on Source).
+Per bundle: (1) field list from 2–3 example pages; (2) `create_content_type` + one `batch_add_fields_to_content_type` (workflow ID is install-specific — read `/admin/config/workflow/workflows`); (3) two-stage scrape: browser dumps resolved HTML, `scripts/extract_<bundle>.py` (bs4, offline, re-runnable) extracts `{title, subtitle, hero, author, publishedDate, bodyHtml, inlineImages}`; (4) heroes to jpg → `create_media` → PUT, MID map saved per batch; (5) `batch_create_nodes` in chunks of ~8 with `path.alias`; (6) the node page as parts (`post_header`, `rich_text`, `post_list`) whose fields are **bound to props, never fetched by `slug`**: text fetched in the browser is missing from the served HTML; only `post_list` fetches, through `src/lib/content.js` (`include=<field>.media_image`, only the fields a card shows, `links.next` past 50 rows, `langCode`); (7) the content template that binds them, expressions copied from `npx canvas agents-context content-templates` (try the CLI push once, else the admin UI); (8) `python3 scripts/content_api_check.py --site <source-public-url> --bundle <bundle> --expected <n>` exits 0: it reads the site as a visitor.
 
 Workflow and decisions: [references/step-4c-content-types.md](references/step-4c-content-types.md). Code and failure log: [references/content-type-migration.md](references/content-type-migration.md). Read the workflow file before starting.
 
@@ -349,9 +350,9 @@ Translation is part of the content migration, not an afterthought: every batch o
 2. For a `live` language, harvest the site's own translated pages first (paired by `hreflang`, paced like any live request).
 3. Translate everything else that was harvested (node records, page copy for Step 6, menu labels, media names and alt text) into `recon/i18n/<code>/tm.json` (`original → translation`). Chunks can go to parallel agents; live requests stay single-file.
 4. Once the originals are on Source, published and in their final text format, load the **node, media and menu** translations with `scripts/translate_forms.js`: dry run, publish one and read it, then the rest, one write at a time.
-5. `python3 scripts/i18n_check.py --site <source-public-url> --bundles <bundles>` must exit 0.
+5. `python3 scripts/i18n_check.py --site <source-public-url> --bundles <bundles> --kinds node,media,menu` must exit 0.
 
-Page and region translations are loaded in Step 8, after those exist on Source. Without content types, items 1–3 still apply to page copy and menus.
+Page and page template translations are loaded in Step 8, after those exist on Source. Without content types, items 1–3 still apply to page copy and menus.
 
 ---
 
@@ -364,8 +365,8 @@ Order: **navigation → footer → other common → shared → unique.** Library
 - **One folder per component**: `src/components/<machineName>/component.yml` + `index.jsx`, nothing else shared by import except `src/lib/` helpers. One component per census band type; a look-alike is a **variant** (`variant` enum prop mapped through CVA), never a second component.
 - **Content via props, structure via slots.** Repeatable children (cards, columns, list items) are a parent slot plus a child component, so editors add and reorder them in Canvas. Single images are Canvas image-schema objects. No hardcoded copy, no `examples` on content-carrying props.
 - **Design via tokens only.** Every colour, size, spacing and radius resolves to a `global.css` token from Step 3; a one-off value carries a comment naming the live element it came from.
-- **Fetching is confined** to the navigation and footer (menus by `menuMachineName`) and to content-type components (Step 4c). Every other component is pure render.
-- **Language-aware (multilingual only).** Component-written words go through `t()`, internal links through `localHref()`, dates through `formatDate()`, and JSON:API requests ask for the language (`src/lib/i18n.js`, [references/translation.md](references/translation.md)). The navigation has a language switcher. Retrofitting this means editing every component again.
+- **Fetching is confined** to the navigation and footer (menus by `menuMachineName`) and to content-type **list** components (Step 4c). A node page gets its own content as bound props. Every other component is pure render.
+- **Language-aware (multilingual only).** Component-written words go through `t()`, internal links through `localHref()`, dates through `formatDate()`, and JSON:API requests, menus included, ask for the language (`src/lib/i18n.js`, [references/translation.md](references/translation.md); on a one-language site the file exists with `CODES = []`). The navigation has a language switcher. Retrofitting this means editing every component again.
 - **Built from its Spec lines**, not the screenshot (look at the screenshot to understand the design, read the spec to build it). Responsive behaviour comes from the mobile spec and the measured breakpoints, not guesses.
 - **Every gate below runs per component before it is used on a page.** A component bug caught here is one file; caught in Step 7 it is every consuming page.
 
@@ -441,12 +442,16 @@ props:
 ```jsx
 import { useMemo } from 'react';
 import useSWR from 'swr';
-import { JsonApiClient, sortMenu } from 'drupal-canvas';
-const client = new JsonApiClient();
+import { sortMenu } from 'drupal-canvas';
+import { useJsonApiClient } from 'drupal-canvas/react'; // 0.7.1+; must be imported here, not in src/lib
+import { language, PRIMARY } from '@/lib/i18n';         // CODES = [] on a one-language site
 
 const Navigation = ({ menuMachineName, itemsJson }) => {
   const machineName = (menuMachineName || '').trim();
-  const { data, error } = useSWR(machineName ? ['menu_items', machineName] : null, ([t, id]) => client.getResource(t, id));
+  const client = useJsonApiClient();
+  const lang = language();
+  const { data, error } = useSWR(client && machineName ? ['menu_items', machineName, lang] : null, ([t, id]) =>
+    client.getResource(t, id, lang === PRIMARY ? undefined : { queryString: `langCode=${lang}&includeFallback=1` }));
   const items = useMemo(() => {
     if (machineName && data && !error) {
       const sorted = Array.from(sortMenu(data));
@@ -471,16 +476,16 @@ After every 3–4 components: `npm run code:fix && npx canvas validate`, fix imm
 
 ---
 
-## Step 6 — Assemble regions and pages
+## Step 6 — Assemble page templates and pages
 
-Generate specs with `scripts/pagelib.py`, never by hand: `node(component, props, slots)` + `emit()` produce an `elements` map in the **required order — a parent must precede every child it references from a slot**, or validation fails with `references unknown or out-of-order parent`. `img(src, alt, w, h)` yields the local object form from `recon/media.json`; `write_page()` / `write_region()` serialise.
+Generate specs with `scripts/pagelib.py`, never by hand: `node(component, props, slots)` + `emit()` produce an `elements` map in the **required order — a parent must precede every child it references from a slot**, or validation fails with `references unknown or out-of-order parent`. `img(src, alt, w, h)` yields the local object form from `recon/media.json`; `write_page()` / `write_page_template()` serialise.
 
-1. **Regions first — only when the census found one chrome family.** `regions/header.json` holds the `navigation` component (`menuMachineName: "main-nav"`); `regions/footer.json` holds `footer` (`menuMachineName: "footer-nav"`, chrome props). `layout.jsx` renders them on every page; page JSON then contains **only** main content. Per `canvas-regions`. **Regions are global**: one `RegionsProvider` per app, no per-page override. **Cutover procedure when the census finds >1 family** (do it before the first page, never mid-run): empty `regions/*.json`, remove the `<Region>` calls from `layout.jsx`, add the family's header and footer as the first and last nodes in every page spec through `bands.py` (`band('header-A')`, `band('footer-B')`), and record `chrome: "per-page"` in `recon/project.json`. Doing this late means editing every build script at once.
+1. **Page templates first.** `scripts/build_chrome.py` writes `page-templates/default.json` with `write_page_template()`: `navigation` (`menuMachineName: "main-nav"`), `site_main` (a `<main>` whose slot holds `page_content()`, exactly once), `footer` (`menuMachineName: "footer-nav"`, chrome props). Workbench draws it around every page; page JSON contains **only** main content. **Census found >1 family:** one template per family, the largest as default, and the other pages name theirs with `write_page(…, page_variant="<id>")`. Never inline chrome into page specs. A project on CLI 0.23 or older uses `regions/` instead. Format, rules and both cases: [references/page-templates.md](references/page-templates.md).
 2. **Pages** per `canvas-page-definition` (`nebula-workbench-pages` for this directory): **one build script per page**, `scripts/build_<slug>.py`, that imports `bands.py` and emits `pages/<slug>.json` — regenerate, never hand-edit. Bands in live-site order from `recon/bands.json` (fill `provenBy` on first use), real content via props, `itemsJson` only when the megamenu needs structure the Drupal menu cannot represent. Homepage first, then the two most representative pages, then the rest. **Path contract**: the page's `path` is the href the navigation uses for it, verified mechanically.
 3. **Third-party embeds** (calendars, social timelines, maps, video walls): never fabricate a substitute — one probed worse than white. `hold_height(desktop, mobile)` emits a `placeholder` component that holds the measured height and draws nothing, keeping every band below it on its live y; record it as a known residual in `recon/diffs/<slug>.md`. Build the `placeholder` component once (an empty div with responsive heights) when the census lists any embed.
 4. After every 3 pages: `npx canvas validate && python3 scripts/path_contract.py`, commit by pathspec. `path_contract.py` fails on any page whose declared `path` differs from the nav's href (one run declared `/about-us` against a nav that pointed at `/about`, found after the build) and writes `recon/navmap.json` for the nav's `resolveHref`.
 
-Literal after-the-fact fixes across generated specs use `sd` across `pages/*.json regions/*.json`, not `sed`; structural fixes regenerate through the templater.
+Literal after-the-fact fixes across generated specs use `sd` across `pages/*.json page-templates/*.json`, not `sed`; structural fixes regenerate through the templater.
 
 ---
 
@@ -554,10 +559,10 @@ When more than one agent works the tree, ownership is explicit or work is lost. 
 
 | owner | may write |
 |---|---|
-| chrome agent | `src/components/navigation/**`, `src/components/footer/**`, `regions/**` |
+| chrome agent | `src/components/navigation/**`, `src/components/footer/**`, `src/components/site_main/**`, `page-templates/**`, `scripts/build_chrome.py` |
 | components agent | `src/components/<the folders it is told to own>` |
 | page agent `<slug>` | `pages/<slug>.json`, `recon/diffs/<slug>*`, `scripts/build_<slug>.py` |
-| lead | `src/global.css`, `src/layout.jsx`, `recon/bands.json`, `recon/catalog.json`, `recon/BRIEF.md`, `SITE_COPY_REPORT.md` |
+| lead | `src/global.css`, `canvas.config.json`, `recon/bands.json`, `recon/catalog.json`, `recon/BRIEF.md`, `SITE_COPY_REPORT.md` |
 
 Rules: commit only by pathspec; never `checkout`/`reset` a file you do not own; **a page agent that finds a component or global-CSS bug does not fix it** — it writes the finding to `recon/diffs/<slug>.md` **with a probe result** (inject the candidate CSS at capture time, re-score, report before → after) and reports up. The probe is what makes the report actionable: two page agents independently probed the same three wrong `.prose` rules and handed back numbers, which is how a 17-point global fix landed once. **When the lead lands a global fix, it commits and then messages every running agent that scores taken before it are void and must be re-measured.** Give every agent its own scratch folder and session prefix, and spawn all agents in one message after Steps 0.5–4 are done single-agent.
 
@@ -569,7 +574,7 @@ Scoring with anything but `parity.sh` · reporting a score without its controls 
 
 ## Step 8 — Validate, push, report
 
-Commit first: `git commit -m "feat: site-copy complete pre-push" -- <owned paths>` (a single-agent run may stage everything; a fleet never does). Then `npm run code:fix && npx canvas validate` must succeed for every component, region and page (`nebula-component-validation` for this directory).
+Commit first: `git commit -m "feat: site-copy complete pre-push" -- <owned paths>` (a single-agent run may stage everything; a fleet never does). Then `npm run code:fix && npx canvas validate` must succeed for every component, page template and page (`nebula-component-validation` for this directory).
 
 ### Prepare to push to Source
 
@@ -588,16 +593,16 @@ grep -rnE "(^|[\"' (:])/media/" src/components/
 
 The CLI contract is narrow on purpose.
 
-**Allowed:** `npx canvas push --yes --include-pages false --include-content-templates false` (components only; `--include-pages` defaults on, so pass `false` explicitly) · `npx canvas validate` · `npx canvas login`.
-**Forbidden:** `canvas push --include-pages` (page validation fails with `elements.<uuid>.type: Invalid input` and Source ships back empty pages) · `canvas reconcile-media` (the 503ing upload endpoint) · `canvas pull` with uncommitted work (deletes local components, reverts `global.css`).
+**Allowed:** `npx canvas push --yes --no-pages --no-content-templates --no-page-templates` (components only: all three are on unless switched off; before CLI 0.24 leave out `--no-page-templates`, and if `canvas.brand-kit.json` exists add `--no-include-brand-kit`) · the same command without `--no-content-templates`, once, only if the user agreed to it in Step 0.5 and `content-templates/` holds nothing but this build's templates · the page push from the folder `scripts/stage_pages.py` prepares, only as described in [references/push-pages.md](references/push-pages.md) · one page template push, only as described in [references/page-templates.md](references/page-templates.md) and only if the user agreed · `npx canvas validate` · `npx canvas agents-context` (reads from Source, writes only `.agents/`) · `npx canvas login`.
+**Forbidden:** a plain `canvas push` (it includes pages and page templates, and **deletes every page template on the site that has no local file**) · pushing pages from the project folder (their files have no page ids and no media ids: duplicates and empty images) · `canvas reconcile-media` while Source MCP works · `canvas pull` with uncommitted work (deletes local components, reverts `global.css`).
 
-1. Push components; retry dependency-order failures per `canvas-component-push`. Push only the library components the pages consume plus your new ones; report the split.
+1. Push components; retry dependency-order failures per `canvas-component-push`. **The push deletes site components that are missing from `src/components/`.** Unless the user said the site is only for this build, run the first push without `--yes` in a terminal that can answer its question and read the Plan: at any `delete` line you did not intend, answer no and ask. So never thin out `src/components/` just before a push; report which library components the pages use and which are new.
 2. Menus exist and are published from Step 4b; every image has a MID in `recon/media-target-ids.json` from Step 4.
-3. **Pages via Source MCP**, per `acquia-source-canvas-pages` where installed. The page shells already exist from Step 4b (`recon/source-pages.json` holds their ids; the menus link to them); create a shell only for a page that has none. Per page: **one `batch_add_components_to_page` per page** with the full element array in order (12× fewer round-trips against a 15-minute token). `component_id` is the `js.`-prefixed machine name; props go in the same call; image props take the **scalar MID**; JSON-string props with inline image URLs are rewritten to `/media/<mid>`; slots use `temp_id` on the parent and `parent_instance_id` + `slot` on children, parent first. Batches are all-or-nothing: fix every flagged prop and retry the batch. Then `publish_canvas_page(page_id)`. Save `recon/source-pages.json` after each page.
-4. **Regions**: `set_page_region_layout` writes a draft; publishing needs `publish_auto_saves` with a `data_hash` from `canvas://auto-saves`. If the server has no resource support, publish the region from the Drupal admin UI and say so in the report.
-5. **After any later `canvas push` that touches pages, image props reset to the local object form and render `null` on Source.** Re-run the MID pass with `update_component_props` for every image prop (25 props on one run). Script it from `recon/media-target-ids.json`.
-6. `pages/*.json` and `regions/*.json` remain the Workbench preview and the local source of truth; they are never pushed to Source.
-7. **Translations (multilingual only), after everything above is published and no original will change again**: load the Canvas page, page variant or region and content template translations with `scripts/translate_forms.js` (menus and nodes too if anything was added since Step 4d), run `scripts/i18n_check.py`, then read every page in each language and try the language switcher. A page or prop edited after this needs its translation redone.
+3. **Page template**, per [references/page-templates.md](references/page-templates.md). One family: read the site's default template with `get_page_variant_layout`, save it to `recon/page-variant-before.json`, ask before replacing anything someone built, then `set_page_variant_layout` and publish. Several families: the templates are created in the Canvas editor or by one agreed push; the page push then gives each page the template it names.
+4. **Pages**, per [references/push-pages.md](references/push-pages.md): `python3 scripts/stage_pages.py pages --only <slug>` for one page with many images, the push it prints **without `--yes`**, and a look at it in the Canvas editor; then the rest, `stage_pages.py collect`, and retries one page at a time after looking for orphans on the site. Set videos through MCP, then `publish_canvas_page` for every page and `set_homepage`. With a CLI older than 0.26 or no CLI credentials, assemble the pages through MCP, per the same file.
+5. **A later page push goes live at once on published pages, replaces what editors changed, and resets videos.** After the handover, change pages through MCP or Canvas; ask before pushing one again. A components-only push leaves pages alone.
+6. `pages/*.json` and `page-templates/*.json` remain the Workbench preview and the local source of truth; site ids stay in `recon/`.
+7. **Translations (multilingual only), after everything above is published and no original will change again**: load the Canvas page, page variant and content template translations with `scripts/translate_forms.js` (menus and nodes too if anything was added since Step 4d), run `scripts/i18n_check.py` (all kinds, pages included), then read every page in each language and try the language switcher. A page or prop edited after this needs its translation redone.
 
 A self-hosted Drupal Canvas that is not Acquia Source is outside this skill's push contract; if the user names one, stop and agree the sync commands with them before running any.
 
@@ -613,7 +618,7 @@ Write `SITE_COPY_REPORT.md`. The pages table is **generated from the ledger**, n
 jq -r '.ceilings as $c | to_entries[] | select(.value | type == "array" and length > 0) | select(.key != "knownCeilings") | .key as $k | .value | group_by(.width)[] | [$k, last.width, last.parity, last.target, last.blank, last.self, last.heightDeltaPct, length, (($c["\($k)@\(last.width)"] // $c[$k]).reason // "")] | @tsv' recon/parity.json
 ```
 
-Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · languages (per language: items translated, from the live site or machine-translated, left in the original, not reviewed by a native speaker) · pages and regions on Source (published, MID pass done, region publish path) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
+Sections: project shape and target · ceiling · pages (parity, blank floor, margin, height delta, passes; every viewport with its target) · components (common / shared / unique; `N from library (restyled) / N new`; `scc --by-file src/components/`) · tokens · media (downloaded, uploaded, MIDs) · navigation and menus (items, states resolved, menus published and serving) · content types · languages (per language: items translated, from the live site or machine-translated, left in the original, not reviewed by a native speaker) · pages and page templates on Source (published, uuids on record, videos set, pages that still need their template picked) · pages below PARITY_TARGET with the reason. If any page view is neither `PASS` nor `STOP`, the skill is not done: run `scripts/diff_pass.sh` again, which re-checks only those.
 
 ---
 
@@ -625,9 +630,9 @@ Sections: project shape and target · ceiling · pages (parity, blank floor, mar
 - `scripts/selftest.sh` passed; ceiling recorded; every page in `recon/pages.json` ends `PASS` or `STOP` at every viewport; `diff_pass.sh all --all` ran last, once.
 - Every page has a Step 1.5 spec at every viewport; every catalog entry has Spec lines read from it; every component passed `spec_conform.py` at desktop and the ≥ 90 component gate before it replicated.
 - Runs over 3 pages: `recon/census.json` and `recon/bands.json` exist and the component wave preceded page assembly; chrome families were clustered on measurements; the navigation gate (≤ 2 nav components) and `path_contract.py` pass; every page's `recon/diffs/<slug>.md` carries a written read-out of its full-resolution side-by-side; hand-written prose rules pass `prose_verify.py`.
-- Navigation implements every interaction the live site has; navigation and footer read `main-nav` / `footer-nav` by `menuMachineName`; chrome lives in `regions/` where the project has them.
+- Navigation implements every interaction the live site has; navigation and footer read `main-nav` / `footer-nav` by `menuMachineName`; chrome lives in `page-templates/`, one per chrome family with one default, and pages contain none of it; on Source it was seen on two pages logged out.
 - Every component validates clean; all content prop-driven; all design token-driven with every token traceable to `recon/tokens.json`; no content-carrying `examples`.
-- Source: components pushed via the narrow CLI contract; pages assembled and published via MCP with scalar MIDs; menus created before components; content-type bundles exist with published nodes and one SWR component each.
+- Source: components pushed via the narrow CLI contract; pages pushed from the staged folder, every one with a uuid in `recon/source-pages.json` (`stage_pages.py status` exits 0), published and opened logged out; menus created before components; content-type bundles exist with published nodes, a deployed field-bound content template and a list component each, and `scripts/content_api_check.py` exits 0 for every bundle.
 - The report reflects the ledger, including the blank floors and any known ceilings.
 
 ---

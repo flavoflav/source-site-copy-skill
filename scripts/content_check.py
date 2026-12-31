@@ -2,7 +2,7 @@
 """content_check.py <slug> <viewport>
 
 Stage 3b, content-rendered assertion. For every text-bearing string prop in
-pages/<slug>.json (and regions/*.json), assert the text actually appears in the
+pages/<slug>.json and the page template around it, assert the text actually appears in the
 build's rendered innerText (recon/render/<slug>.wb.<bp>.json textDigest).
 
 Why: a component that never reads one of its props renders a band with most of
@@ -12,6 +12,8 @@ variant that ignored `body`: a 1584px band with 1384px of content absent, and
 """
 import html, json, re, sys
 from pathlib import Path
+
+from next_pages import chrome_for
 
 slug, bp = sys.argv[1], sys.argv[2]
 r = Path(f'recon/render/{slug}.wb.{bp}.json')
@@ -32,7 +34,7 @@ def strings(x, path='', out=None):
             out.append((path, t))
     return out
 
-specs = [Path(f'pages/{slug}.json')] + sorted(Path('regions').glob('*.json'))
+specs = [Path(f'pages/{slug}.json')] + chrome_for(slug)
 missing, total = [], 0
 for f in specs:
     if not f.exists(): continue
